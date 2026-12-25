@@ -4,13 +4,13 @@ namespace App\Http\Controllers\Backend;
 
 use App\Http\Controllers\Controller;
 use App\Models\Commission;
-use App\Models\CommissionAdjustment;
 use App\Models\Coupon;
 use App\Models\CouponUsage;
 use App\Models\Order;
 use App\Models\SalesAgent;
 use App\Models\SalesPayout;
 use App\Models\User;
+use App\Services\AuditLogger;
 use App\Services\CommissionService;
 use App\Services\CouponService;
 use App\Services\PermissionService;
@@ -26,7 +26,8 @@ class AdminSalesController extends Controller
     public function __construct(
         protected PermissionService $rbac,
         protected CouponService $coupons,
-        protected CommissionService $commissions
+        protected CommissionService $commissions,
+        protected AuditLogger $audit
     ) {
     }
 
@@ -129,7 +130,7 @@ class AdminSalesController extends Controller
 
         $commissions = Commission::query()
             ->where('sales_agent_id', $agent->id)
-            ->with(['coupon', 'order.course', 'payout', 'adjustment'])
+            ->with(['coupon', 'order.course', 'payout'])
             ->latest()
             ->limit(100)
             ->get();
@@ -142,12 +143,10 @@ class AdminSalesController extends Controller
             ->selectRaw('COUNT(*) as orders_count, COALESCE(SUM(amount), 0) as revenue, COALESCE(SUM(discount_amount), 0) as discount_total')
             ->first();
 
-        $commissionTotals = [
-            'pending' => 0,
-            'approved' => 0,
-            'paid' => 0,
-            'reversed' => 0,
-        ];
+        $commissionTotals = [];
+        foreach (Commission::STATUSES as $status) {
+            $commissionTotals[$status] = 0;
+        }
         $commissionRows = Commission::query()
             ->where('sales_agent_id', $agent->id)
             ->selectRaw('status, COALESCE(SUM(commission_amount), 0) as total')
@@ -159,20 +158,13 @@ class AdminSalesController extends Controller
             }
         }
 
-        $adjustmentTotal = (int) CommissionAdjustment::query()
-            ->where('sales_agent_id', $agent->id)
-            ->sum('amount');
-
         $stats = [
             'paid_sales' => (int) ($orderTotals->orders_count ?? 0),
             'revenue' => (int) ($orderTotals->revenue ?? 0),
             'discount' => (int) ($orderTotals->discount_total ?? 0),
-            'pending_commission' => $commissionTotals['pending'],
-            'approved_commission' => $commissionTotals['approved'],
-            'paid_commission' => $commissionTotals['paid'],
-            'reversed_commission' => $commissionTotals['reversed'],
-            'post_payout_adjustments' => $adjustmentTotal,
-            'available_balance' => $commissionTotals['approved'] - $adjustmentTotal,
+            'pending_commission' => $commissionTotals[Commission::STATUS_PENDING],
+            'approved_commission' => $commissionTotals[Commission::STATUS_APPROVED],
+            'paid_commission' => $commissionTotals[Commission::STATUS_PAID],
         ];
 
         return view('backend.sales.agent-show', [
@@ -213,12 +205,19 @@ class AdminSalesController extends Controller
                 'email_verified_at' => now(),
             ]);
 
-            return SalesAgent::create([
+            $agent = SalesAgent::create([
                 'user_id' => $user->id,
                 'commission_rate' => $data['commission_rate'],
                 'is_active' => $isActive,
                 'created_by' => $actor->id,
             ]);
+            $agent->setRelation('user', $user);
+
+            $this->audit->record('sales_agent.created', $agent, [], $this->agentAuditSnapshot($user, $agent), [
+                'user_id' => $user->id,
+            ]);
+
+            return $agent;
         });
 
         return back()->with('success', 'Sales agent ' . $agent->name() . ' created successfully.');
@@ -240,8 +239,9 @@ class AdminSalesController extends Controller
         ]);
 
         $isActive = $request->has('is_active') ? $request->boolean('is_active') : (bool) $agent->is_active;
+        $before = $this->agentAuditSnapshot($user, $agent);
 
-        DB::transaction(function () use ($agent, $user, $data, $isActive) {
+        DB::transaction(function () use ($agent, $user, $data, $isActive, $before) {
             $updates = [
                 'name' => trim($data['name']),
                 'email' => strtolower(trim($data['email'])),
@@ -252,7 +252,8 @@ class AdminSalesController extends Controller
                 'permission_denies' => [],
             ];
 
-            if (! empty($data['password'])) {
+            $credentialsChanged = ! empty($data['password']);
+            if ($credentialsChanged) {
                 $updates['password'] = Hash::make($data['password']);
             }
 
@@ -261,6 +262,12 @@ class AdminSalesController extends Controller
             $agent->update([
                 'commission_rate' => $data['commission_rate'],
                 'is_active' => $isActive,
+            ]);
+            $agent->setRelation('user', $user);
+
+            $this->audit->record('sales_agent.updated', $agent, $before, $this->agentAuditSnapshot($user, $agent), [
+                'user_id' => $user->id,
+                'credentials_changed' => $credentialsChanged,
             ]);
         });
 
@@ -274,10 +281,20 @@ class AdminSalesController extends Controller
         abort_unless($user, 404);
 
         $active = ! $agent->is_active;
+        $before = $this->agentAuditSnapshot($user, $agent);
 
-        DB::transaction(function () use ($agent, $user, $active) {
+        DB::transaction(function () use ($agent, $user, $active, $before) {
             $agent->update(['is_active' => $active]);
             $user->update(['is_active' => $active]);
+            $agent->setRelation('user', $user);
+
+            $this->audit->record(
+                $active ? 'sales_agent.activated' : 'sales_agent.deactivated',
+                $agent,
+                $before,
+                $this->agentAuditSnapshot($user, $agent),
+                ['user_id' => $user->id]
+            );
         });
 
         return back()->with('success', $agent->name() . ' is now ' . ($active ? 'active' : 'inactive') . '.');
@@ -377,21 +394,28 @@ class AdminSalesController extends Controller
     {
         $data = $this->validateCouponRequest($request);
         $actor = $this->actor();
+        $isActive = $request->has('is_active') ? $request->boolean('is_active') : true;
 
-        Coupon::create([
-            'sales_agent_id' => $data['sales_agent_id'],
-            'code' => $data['code'],
-            'discount_type' => $data['discount_type'],
-            'value' => $data['value'],
-            'min_order_amount' => $data['min_order_amount'] ?? null,
-            'max_discount_amount' => $data['max_discount_amount'] ?? null,
-            'starts_at' => $data['starts_at'] ?? null,
-            'expires_at' => $data['expires_at'] ?? null,
-            'usage_limit' => $data['usage_limit'] ?? null,
-            'per_student_limit' => $data['per_student_limit'],
-            'is_active' => $request->has('is_active') ? $request->boolean('is_active') : true,
-            'created_by' => $actor->id,
-        ]);
+        DB::transaction(function () use ($data, $actor, $isActive) {
+            $coupon = Coupon::create([
+                'sales_agent_id' => $data['sales_agent_id'],
+                'code' => $data['code'],
+                'discount_type' => $data['discount_type'],
+                'value' => $data['value'],
+                'min_order_amount' => $data['min_order_amount'] ?? null,
+                'max_discount_amount' => $data['max_discount_amount'] ?? null,
+                'starts_at' => $data['starts_at'] ?? null,
+                'expires_at' => $data['expires_at'] ?? null,
+                'usage_limit' => $data['usage_limit'] ?? null,
+                'per_student_limit' => $data['per_student_limit'],
+                'is_active' => $isActive,
+                'created_by' => $actor->id,
+            ]);
+
+            $this->audit->record('coupon.created', $coupon, [], $this->couponAuditSnapshot($coupon), [
+                'sales_agent_id' => (int) $coupon->sales_agent_id,
+            ]);
+        });
 
         return back()->with('success', 'Coupon ' . $data['code'] . ' created.');
     }
@@ -399,27 +423,50 @@ class AdminSalesController extends Controller
     public function updateCoupon(Request $request, Coupon $coupon)
     {
         $data = $this->validateCouponRequest($request, $coupon);
+        $beforeCode = $coupon->code;
+        $before = $this->couponAuditSnapshot($coupon);
+        $isActive = $request->has('is_active') ? $request->boolean('is_active') : (bool) $coupon->is_active;
 
-        $coupon->update([
-            'sales_agent_id' => $data['sales_agent_id'],
-            'code' => $data['code'],
-            'discount_type' => $data['discount_type'],
-            'value' => $data['value'],
-            'min_order_amount' => $data['min_order_amount'] ?? null,
-            'max_discount_amount' => $data['max_discount_amount'] ?? null,
-            'starts_at' => $data['starts_at'] ?? null,
-            'expires_at' => $data['expires_at'] ?? null,
-            'usage_limit' => $data['usage_limit'] ?? null,
-            'per_student_limit' => $data['per_student_limit'],
-            'is_active' => $request->has('is_active') ? $request->boolean('is_active') : (bool) $coupon->is_active,
-        ]);
+        DB::transaction(function () use ($coupon, $data, $isActive, $before, $beforeCode) {
+            $coupon->update([
+                'sales_agent_id' => $data['sales_agent_id'],
+                'code' => $data['code'],
+                'discount_type' => $data['discount_type'],
+                'value' => $data['value'],
+                'min_order_amount' => $data['min_order_amount'] ?? null,
+                'max_discount_amount' => $data['max_discount_amount'] ?? null,
+                'starts_at' => $data['starts_at'] ?? null,
+                'expires_at' => $data['expires_at'] ?? null,
+                'usage_limit' => $data['usage_limit'] ?? null,
+                'per_student_limit' => $data['per_student_limit'],
+                'is_active' => $isActive,
+            ]);
+
+            $this->audit->record('coupon.updated', $coupon, $before, $this->couponAuditSnapshot($coupon), [
+                'sales_agent_id' => (int) $coupon->sales_agent_id,
+                'code_changed' => $beforeCode !== $coupon->code,
+            ]);
+        });
 
         return back()->with('success', 'Coupon ' . $coupon->code . ' updated.');
     }
 
     public function toggleCoupon(Coupon $coupon)
     {
-        $coupon->update(['is_active' => ! $coupon->is_active]);
+        $active = ! $coupon->is_active;
+        $before = $this->couponAuditSnapshot($coupon);
+
+        DB::transaction(function () use ($coupon, $active, $before) {
+            $coupon->update(['is_active' => $active]);
+
+            $this->audit->record(
+                $active ? 'coupon.activated' : 'coupon.deactivated',
+                $coupon,
+                $before,
+                $this->couponAuditSnapshot($coupon),
+                ['sales_agent_id' => (int) $coupon->sales_agent_id]
+            );
+        });
 
         return back()->with('success', 'Coupon ' . $coupon->code . ' is now ' . ($coupon->is_active ? 'active' : 'inactive') . '.');
     }
@@ -510,27 +557,6 @@ class AdminSalesController extends Controller
             }
         }
 
-        $adjustmentQuery = CommissionAdjustment::query()
-            ->whereHas('commission', function ($q) use ($dateFrom, $dateTo, $agentId, $couponId) {
-                $q->whereHas('order', function ($orderQuery) use ($dateFrom, $dateTo) {
-                    $orderQuery->where('status', Order::STATUS_PAID);
-                    if ($dateFrom) {
-                        $orderQuery->where('paid_at', '>=', Carbon::parse($dateFrom)->startOfDay());
-                    }
-                    if ($dateTo) {
-                        $orderQuery->where('paid_at', '<=', Carbon::parse($dateTo)->endOfDay());
-                    }
-                });
-                if ($agentId > 0) {
-                    $q->where('sales_agent_id', $agentId);
-                }
-                if ($couponId > 0) {
-                    $q->where('coupon_id', $couponId);
-                }
-            });
-
-        $postPayoutAdjustments = (int) $adjustmentQuery->sum('amount');
-
         return view('backend.sales.reports', [
             'totals' => $totals,
             'agentRows' => $agentRows,
@@ -538,7 +564,6 @@ class AdminSalesController extends Controller
             'agents' => $agents,
             'coupons' => $coupons,
             'commissionTotals' => $commissionTotals,
-            'postPayoutAdjustments' => $postPayoutAdjustments,
             'dateFrom' => $dateFrom,
             'dateTo' => $dateTo,
             'agentId' => $agentId,
@@ -554,7 +579,7 @@ class AdminSalesController extends Controller
         $agentFilter = (int) $request->query('agent_id', 0);
 
         $query = Commission::query()
-            ->with(['salesAgent.user', 'coupon', 'order.course', 'user', 'payout', 'reviewer', 'adjustment']);
+            ->with(['salesAgent.user', 'coupon', 'order.course', 'user', 'payout', 'reviewer']);
 
         if ($statusFilter !== '') {
             $query->where('status', $statusFilter);
@@ -589,17 +614,11 @@ class AdminSalesController extends Controller
 
         $agents = SalesAgent::query()->with('user')->orderBy('id')->get();
 
-        $adjustmentQuery = CommissionAdjustment::query();
-        if ($agentFilter > 0) {
-            $adjustmentQuery->where('sales_agent_id', $agentFilter);
-        }
-        $adjustmentsTotal = (int) $adjustmentQuery->sum('amount');
-
         $stats = [
             'pending' => Commission::where('status', Commission::STATUS_PENDING)->count(),
             'approved' => Commission::where('status', Commission::STATUS_APPROVED)->count(),
+            'rejected' => Commission::where('status', Commission::STATUS_REJECTED)->count(),
             'paid' => Commission::where('status', Commission::STATUS_PAID)->count(),
-            'reversed' => Commission::where('status', Commission::STATUS_REVERSED)->count(),
         ];
 
         return view('backend.sales.commissions', [
@@ -608,19 +627,28 @@ class AdminSalesController extends Controller
             'payouts' => $payouts,
             'agents' => $agents,
             'stats' => $stats,
-            'adjustmentsTotal' => $adjustmentsTotal,
             'statusFilter' => $statusFilter,
             'agentFilter' => $agentFilter,
             'payoutMethods' => SalesPayout::METHODS,
             'canApprove' => $this->can('commissions.approve'),
             'canPayout' => $this->can('commissions.payout'),
-            'canReverse' => $this->can('commissions.reverse'),
         ]);
     }
 
     public function approveCommission(Commission $commission)
     {
-        $this->commissions->approve($commission, $this->actor());
+        DB::transaction(function () use ($commission) {
+            $locked = Commission::query()->lockForUpdate()->findOrFail($commission->id);
+            $before = ['status' => $locked->status];
+            $updated = $this->commissions->approve($locked, $this->actor());
+
+            $this->audit->record('commission.approved', $updated, $before, [
+                'status' => $updated->status,
+            ], [
+                'order_id' => $updated->order_id,
+                'sales_agent_id' => $updated->sales_agent_id,
+            ]);
+        });
 
         return back()->with('success', 'Commission approved.');
     }
@@ -631,20 +659,21 @@ class AdminSalesController extends Controller
             'reason' => 'required|string|max:255',
         ]);
 
-        $this->commissions->reject($commission, $this->actor(), $data['reason']);
+        DB::transaction(function () use ($commission, $data) {
+            $locked = Commission::query()->lockForUpdate()->findOrFail($commission->id);
+            $before = ['status' => $locked->status];
+            $updated = $this->commissions->reject($locked, $this->actor(), $data['reason']);
+
+            $this->audit->record('commission.rejected', $updated, $before, [
+                'status' => $updated->status,
+                'rejection_reason' => $updated->rejection_reason,
+            ], [
+                'order_id' => $updated->order_id,
+                'sales_agent_id' => $updated->sales_agent_id,
+            ]);
+        });
 
         return back()->with('success', 'Commission rejected.');
-    }
-
-    public function reverseCommission(Request $request, Commission $commission)
-    {
-        $data = $request->validate([
-            'reason' => 'required|string|max:255',
-        ]);
-
-        $this->commissions->reverse($commission, $this->actor(), $data['reason']);
-
-        return back()->with('success', 'Commission reversed and preserved in the ledger.');
     }
 
     public function storePayout(Request $request)
@@ -661,17 +690,62 @@ class AdminSalesController extends Controller
 
         $agent = SalesAgent::findOrFail($data['sales_agent_id']);
 
-        $payout = $this->commissions->recordPayout(
-            $agent,
-            $data['commission_ids'],
-            $data['payout_date'],
-            $data['method'],
-            $data['transaction_reference'] ?? null,
-            $data['notes'] ?? null,
-            $this->actor()
-        );
+        $payout = DB::transaction(function () use ($agent, $data) {
+            $payout = $this->commissions->recordPayout(
+                $agent,
+                $data['commission_ids'],
+                $data['payout_date'],
+                $data['method'],
+                $data['transaction_reference'] ?? null,
+                $data['notes'] ?? null,
+                $this->actor()
+            );
+
+            $this->audit->record('payout.recorded', $payout, [], [
+                'sales_agent_id' => $agent->id,
+                'amount' => (int) $payout->amount,
+                'method' => $payout->method,
+                'payout_date' => $payout->payout_date?->toDateString(),
+                'commission_ids' => array_values($data['commission_ids']),
+            ]);
+
+            return $payout;
+        });
 
         return back()->with('success', 'Payout of ' . $payout->amountLabel() . ' recorded for ' . $agent->name() . '.');
+    }
+
+    protected function agentAuditSnapshot(User $user, SalesAgent $agent): array
+    {
+        return [
+            'user_id' => (int) $user->id,
+            'name' => $user->name,
+            'email' => $user->email,
+            'phone' => $user->phone,
+            'role' => $user->role,
+            'account_active' => (bool) $user->is_active,
+            'is_active' => (bool) $agent->is_active,
+            'commission_rate' => (string) $agent->commission_rate,
+            'created_by' => $agent->created_by !== null ? (int) $agent->created_by : null,
+        ];
+    }
+
+    protected function couponAuditSnapshot(Coupon $coupon): array
+    {
+        return [
+            'sales_agent_id' => (int) $coupon->sales_agent_id,
+            'code' => '[REDACTED]',
+            'discount_type' => $coupon->discount_type,
+            'value' => $coupon->value !== null ? (string) $coupon->value : null,
+            'min_order_amount' => $coupon->min_order_amount !== null ? (string) $coupon->min_order_amount : null,
+            'max_discount_amount' => $coupon->max_discount_amount !== null ? (string) $coupon->max_discount_amount : null,
+            'starts_at' => $coupon->starts_at?->toDateTimeString(),
+            'expires_at' => $coupon->expires_at?->toDateTimeString(),
+            'usage_limit' => $coupon->usage_limit !== null ? (int) $coupon->usage_limit : null,
+            'per_student_limit' => (int) $coupon->per_student_limit,
+            'is_active' => (bool) $coupon->is_active,
+            'created_by' => $coupon->created_by !== null ? (int) $coupon->created_by : null,
+        ];
     }
 
     protected function validDate(mixed $value): ?string

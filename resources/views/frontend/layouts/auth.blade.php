@@ -8,7 +8,7 @@
     <meta name="author" content="DoctorsInnElite">
     <meta name="description" content="@yield('meta_description', 'DoctorsInnElite - Online course & Education Platform')">
     <meta name="keywords" content="@yield('meta_keywords', 'DoctorsInnElite, MDCAT, online courses')">
-    <meta name="robots" content="INDEX,FOLLOW">
+    <meta name="robots" content="noindex, nofollow">
     <meta name="viewport" content="width=device-width,initial-scale=1,shrink-to-fit=no">
 
     <link rel="shortcut icon" href="{{ asset('frontend/img/logo/favicon.svg') }}" type="image/x-icon">

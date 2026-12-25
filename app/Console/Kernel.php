@@ -12,7 +12,13 @@ class Kernel extends ConsoleKernel
      */
     protected function schedule(Schedule $schedule): void
     {
-        // $schedule->command('inspire')->hourly();
+        $schedule->command('enrollments:expire')
+            ->everyFiveMinutes()
+            ->withoutOverlapping(10);
+
+        $schedule->command('announcements:publish-due')
+            ->everyMinute()
+            ->withoutOverlapping(10);
     }
 
     /**

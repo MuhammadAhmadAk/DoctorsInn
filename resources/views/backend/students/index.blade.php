@@ -107,7 +107,7 @@
                         <div class="item-thumb-box">
                             <img src="{{ asset($avatar) }}" alt="{{ $student->name }}">
                             <div>
-                                <div class="title">{{ $student->name }}</div>
+                                <div class="title"><a href="{{ route('admin.students.show', $student) }}" class="text-dark text-decoration-none">{{ $student->name }}</a></div>
                                 <div class="subtitle">{{ $student->email }}</div>
                             </div>
                         </div>
@@ -123,7 +123,11 @@
                         @endif
                     </td>
                     <td>
-                        @if (!empty($student->email_verified_at))
+                        @if ($student->isDeletedAccount())
+                            <span class="adm-badge adm-badge-danger">Closed</span>
+                        @elseif ($student->is_active === false)
+                            <span class="adm-badge adm-badge-warning">Inactive</span>
+                        @elseif (!empty($student->email_verified_at))
                             <span class="adm-badge adm-badge-success">Verified</span>
                         @elseif (!empty($student->google_id))
                             <span class="adm-badge adm-badge-success">Google</span>
@@ -133,6 +137,9 @@
                     </td>
                     <td>
                         <div class="table-actions">
+                            <a href="{{ route('admin.students.show', $student) }}" class="action-btn" title="View Profile & Actions">
+                                <i class="fa-solid fa-user-gear"></i>
+                            </a>
                             <a href="mailto:{{ $student->email }}" class="action-btn" title="Send Email">
                                 <i class="fa-regular fa-envelope"></i>
                             </a>

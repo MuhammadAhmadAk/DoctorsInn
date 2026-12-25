@@ -47,7 +47,6 @@ class ElibraryResource extends Model
             'image' => $this->image ?: 'frontend/img/course/course1-1.jpg',
             'description' => $this->description,
             'file_name' => $this->file_name ?: ($this->slug . '.pdf'),
-            'file_path' => $this->file_path,
         ];
     }
 }

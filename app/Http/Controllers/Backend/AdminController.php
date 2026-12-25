@@ -11,16 +11,24 @@ use App\Models\MockTestQuestion;
 use App\Models\SiteContent;
 use App\Models\TestAttempt;
 use App\Models\User;
+use App\Services\AdminSessionService;
+use App\Services\AuditLogger;
 use App\Services\PermissionService;
 use App\Services\SiteContentService;
+use App\Services\TwoFactorService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 class AdminController extends Controller
 {
-    public function __construct(protected PermissionService $rbac)
-    {
+    public function __construct(
+        protected PermissionService $rbac,
+        protected AuditLogger $audit,
+        protected AdminSessionService $adminSession
+    ) {
     }
 
     /**
@@ -60,6 +68,7 @@ class AdminController extends Controller
             if (
                 $user
                 && $user->role !== 'sales_agent'
+                && ! $user->isDeletedAccount()
                 && $this->rbac->isActiveStaff($user)
                 && \Illuminate\Support\Facades\Hash::check($password, $user->password)
             ) {
@@ -71,27 +80,30 @@ class AdminController extends Controller
         }
 
         if ($isAuthenticated && $user) {
-            $request->session()->regenerate();
+            $twoFactor = app(TwoFactorService::class);
+            $hasConfirmed = $twoFactor->hasConfirmed($user);
 
-            session([
-                'admin_user' => [
-                    'name' => $user->name ?: 'Staff Member',
-                    'email' => $email,
-                    'role' => $this->rbac->displayRole($user->role),
-                    'role_key' => $user->role,
-                    'permissions' => $this->rbac->effectivePermissions($user, $role),
-                    'is_super_admin' => $this->rbac->isSuperAdmin($user),
-                    'data_scope' => $this->rbac->dataScope($user, $role),
-                    'avatar' => 'frontend/img/team/team_2_1.jpg',
-                    'logged_in_at' => now()->format('M d, Y h:i A'),
-                ],
-            ]);
+            if (! $twoFactor->isDisabled() && ($hasConfirmed || $twoFactor->isRequired())) {
+                $request->session()->regenerate();
+                $request->session()->forget('admin_user');
+                $purpose = $hasConfirmed ? 'challenge' : 'setup';
+                session(['admin_2fa_pending' => $this->adminSession->pendingPayload($user, $purpose)]);
 
-            $user->last_login_at = now();
-            $user->save();
+                return redirect()->route($purpose === 'setup' ? 'admin.2fa.setup' : 'admin.2fa.challenge')
+                    ->with('success', 'Password verified. Complete two-factor authentication to continue.');
+            }
+
+            $this->adminSession->establish($request, $user, false, false);
+            $this->audit->recordFor($user, 'admin.login', $user, [], [
+                'two_factor' => false,
+            ], [], $request);
 
             return redirect()->intended(route('admin.dashboard'))->with('success', 'Authentication successful. Welcome to DoctorsInn Admin Studio!');
         }
+
+        $this->audit->recordFor(null, 'admin.login_failed', null, [], [], [
+            'email' => $email,
+        ], $request);
 
         return back()
             ->withInput($request->only('email'))
@@ -103,7 +115,10 @@ class AdminController extends Controller
      */
     public function logout(Request $request)
     {
-        $request->session()->forget('admin_user');
+        $actor = $this->rbac->actingAdmin();
+        $this->audit->recordFor($actor, 'admin.logout', $actor, [], [], [], $request);
+
+        $this->adminSession->clear($request);
         $request->session()->regenerate();
         $request->session()->regenerateToken();
 
@@ -399,6 +414,8 @@ class AdminController extends Controller
         }
 
         $finalImage = $imagePath ?: ($existing ? $existing->image : 'frontend/img/course/course1-1.jpg');
+        $uploadedPath = $request->hasFile('thumbnail') ? $imagePath : null;
+        $before = $existing ? $this->courseSnapshot($existing) : [];
 
         $payload = [
             'title' => $request->title,
@@ -419,12 +436,23 @@ class AdminController extends Controller
             'is_active' => true,
         ];
 
-        if ($existing) {
-            $existing->fill($payload)->save();
-        } else {
-            $payload['slug'] = $slug;
-            $payload['created_by'] = $actor?->id;
-            Course::create($payload);
+        try {
+            DB::transaction(function () use ($existing, $payload, $slug, $actor, $before) {
+                if ($existing) {
+                    $existing->fill($payload)->save();
+                    $this->audit->record('course.updated', $existing, $before, $this->courseSnapshot($existing));
+                } else {
+                    $payload['slug'] = $slug;
+                    $payload['created_by'] = $actor?->id;
+                    $course = Course::create($payload);
+                    $this->audit->record('course.created', $course, [], $this->courseSnapshot($course));
+                }
+            });
+        } catch (\Throwable $e) {
+            if ($uploadedPath) {
+                SiteContentService::deleteImage($uploadedPath);
+            }
+            throw $e;
         }
 
         SiteContentService::flushCache();
@@ -437,10 +465,26 @@ class AdminController extends Controller
         $course = Course::where('slug', $slug)->first();
         if ($course) {
             abort_unless($this->rbac->canAccessRecord($course), 403, 'You do not have access to this course.');
-            $course->delete();
+            $before = $this->courseSnapshot($course);
+            $target = ['type' => 'Course', 'id' => (int) $course->id];
+            DB::transaction(function () use ($course, $before, $target) {
+                $course->delete();
+                $this->audit->record('course.deleted', $target, $before, [], ['slug' => $course->slug]);
+            });
         }
         SiteContentService::flushCache();
         return redirect()->route('admin.courses')->with('success', 'Course permanently removed from database.');
+    }
+
+    protected function courseSnapshot(Course $course): array
+    {
+        return [
+            'title' => $course->title,
+            'slug' => $course->slug,
+            'category' => $course->category,
+            'price' => $course->price,
+            'is_active' => (bool) $course->is_active,
+        ];
     }
 
     /**
@@ -457,27 +501,40 @@ class AdminController extends Controller
         }
 
         $file = $request->file('resource');
-        $targetDir = public_path('uploads/courses/handouts');
-        if (!is_dir($targetDir)) {
-            mkdir($targetDir, 0755, true);
+        $allowed = ['pdf', 'doc', 'docx', 'zip', 'ppt', 'pptx'];
+        $originalExt = strtolower($file->getClientOriginalExtension() ?: '');
+        $extension = in_array($originalExt, $allowed, true) ? $originalExt : strtolower((string) $file->guessExtension());
+        if (! in_array($extension, $allowed, true)) {
+            $extension = 'pdf';
         }
 
         $originalName = pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME);
         $safeBase = Str::slug($originalName) ?: 'handout';
-        $ext = strtolower($file->getClientOriginalExtension() ?: 'pdf');
-        $filename = $safeBase . '-' . time() . '-' . Str::random(6) . '.' . $ext;
+        $filename = $safeBase . '-' . time() . '-' . Str::random(10) . '.' . $extension;
 
-        $file->move($targetDir, $filename);
+        $stored = Storage::disk('learning')->putFileAs('handouts', $file, $filename);
+        if (! $stored) {
+            return response()->json(['success' => false, 'message' => 'Unable to store the handout securely.'], 500);
+        }
 
-        $relativeUrl = 'uploads/courses/handouts/' . $filename;
-        $fullUrl = asset($relativeUrl);
-        $fileSizeBytes = file_exists($targetDir . '/' . $filename) ? filesize($targetDir . '/' . $filename) : 0;
+        $relativePath = 'handouts/' . $filename;
+        $fileSizeBytes = (int) Storage::disk('learning')->size($relativePath);
         $formattedSize = round($fileSizeBytes / 1024, 1) . ' KB';
+        $secureUrl = route('course.handout', ['file' => $filename]);
+
+        $this->audit->record('course.handout_uploaded', 'CourseHandout', [], [
+            'filename' => $filename,
+            'original_name' => $file->getClientOriginalName(),
+            'size_bytes' => $fileSizeBytes,
+        ], [
+            'storage' => 'learning',
+        ]);
 
         return response()->json([
             'success' => true,
-            'url' => $fullUrl,
-            'relative_url' => $relativeUrl,
+            'url' => $secureUrl,
+            'relative_url' => $secureUrl,
+            'file' => $filename,
             'filename' => $file->getClientOriginalName(),
             'size' => $formattedSize,
         ]);
@@ -565,18 +622,39 @@ class AdminController extends Controller
             'is_active' => true,
         ];
 
+        $before = $existing ? $this->testSnapshot($existing) : [];
         if ($existing) {
-            $existing->fill($payload)->save();
+            DB::transaction(function () use ($existing, $payload, $before) {
+                $existing->fill($payload)->save();
+                $this->audit->record('test.updated', $existing, $before, $this->testSnapshot($existing));
+            });
             $test = $existing;
         } else {
             $payload['slug'] = $slug;
             $payload['created_by'] = $actor?->id;
-            $test = MockTest::create($payload);
+            $test = DB::transaction(function () use ($payload) {
+                $test = MockTest::create($payload);
+                $this->audit->record('test.created', $test, [], $this->testSnapshot($test));
+                return $test;
+            });
         }
 
         return redirect()
             ->route('admin.tests.questions', $test->slug)
             ->with('success', 'Mock test "' . $test->title . '" saved. Add its MCQs below.');
+    }
+
+    protected function testSnapshot(MockTest $test): array
+    {
+        return [
+            'title' => $test->title,
+            'slug' => $test->slug,
+            'category' => $test->category,
+            'duration_minutes' => (int) $test->duration_minutes,
+            'passing_percentage' => (int) $test->passing_percentage,
+            'is_active' => (bool) $test->is_active,
+            'total_questions' => (int) $test->total_questions,
+        ];
     }
 
     public function testQuestions(string $slug)
@@ -602,8 +680,14 @@ class AdminController extends Controller
             ? (int) $request->input('sort_order')
             : (int) $test->questionBank()->max('sort_order') + 1;
 
-        $test->questionBank()->create($data);
-        $this->syncQuestionCount($test);
+        DB::transaction(function () use ($test, $data) {
+            $question = $test->questionBank()->create($data);
+            $this->syncQuestionCount($test);
+            $this->audit->record('test.question_created', $question, [], $this->questionSnapshot($question), [
+                'test_id' => $test->id,
+                'test_slug' => $test->slug,
+            ]);
+        });
 
         return redirect()
             ->route('admin.tests.questions', $test->slug)
@@ -621,8 +705,15 @@ class AdminController extends Controller
             ? (int) $request->input('sort_order')
             : $question->sort_order;
 
-        $question->update($data);
-        $this->syncQuestionCount($test);
+        $before = $this->questionSnapshot($question);
+        DB::transaction(function () use ($question, $data, $test, $before) {
+            $question->update($data);
+            $this->syncQuestionCount($test);
+            $this->audit->record('test.question_updated', $question, $before, $this->questionSnapshot($question), [
+                'test_id' => $test->id,
+                'test_slug' => $test->slug,
+            ]);
+        });
 
         return redirect()
             ->route('admin.tests.questions', $test->slug)
@@ -635,12 +726,31 @@ class AdminController extends Controller
         abort_unless($question->mock_test_id === $test->id, 404);
         abort_unless($this->rbac->canAccessRecord($test), 403, 'You do not have access to this mock test.');
 
-        $question->delete();
-        $this->syncQuestionCount($test);
+        $before = $this->questionSnapshot($question);
+        $target = ['type' => 'MockTestQuestion', 'id' => (int) $question->id];
+        DB::transaction(function () use ($question, $test, $before, $target) {
+            $question->delete();
+            $this->syncQuestionCount($test);
+            $this->audit->record('test.question_deleted', $target, $before, [], [
+                'test_id' => $test->id,
+                'test_slug' => $test->slug,
+            ]);
+        });
 
         return redirect()
             ->route('admin.tests.questions', $test->slug)
             ->with('success', 'MCQ deleted.');
+    }
+
+    protected function questionSnapshot(MockTestQuestion $question): array
+    {
+        return [
+            'subject' => $question->subject,
+            'question' => $question->question,
+            'correct_option' => $question->correct_option,
+            'sort_order' => (int) $question->sort_order,
+            'is_active' => (bool) $question->is_active,
+        ];
     }
 
     protected function validatedQuestion(Request $request): array
@@ -683,8 +793,14 @@ class AdminController extends Controller
         $test = MockTest::where('slug', $slug)->first();
         if ($test) {
             abort_unless($this->rbac->canAccessRecord($test), 403, 'You do not have access to this mock test.');
-            $test->delete();
+            $before = $this->testSnapshot($test);
+            $target = ['type' => 'MockTest', 'id' => (int) $test->id];
+            DB::transaction(function () use ($test, $before, $target) {
+                $test->delete();
+                $this->audit->record('test.deleted', $target, $before, [], ['slug' => $test->slug]);
+            });
         }
+        SiteContentService::flushCache();
         return redirect()->route('admin.tests')->with('success', 'Mock test deleted.');
     }
 
@@ -748,22 +864,29 @@ class AdminController extends Controller
             'is_active' => true,
         ];
 
+        $oldPrivatePath = null;
+        $newPrivatePath = null;
         if ($request->hasFile('file')) {
             $file = $request->file('file');
-            $dir = public_path('uploads/elibrary');
-            if (! is_dir($dir)) {
-                mkdir($dir, 0775, true);
+            $allowed = ['pdf', 'doc', 'docx', 'ppt', 'pptx', 'zip'];
+            $originalExt = strtolower($file->getClientOriginalExtension() ?: '');
+            $extension = in_array($originalExt, $allowed, true) ? $originalExt : strtolower((string) $file->guessExtension());
+            if (! in_array($extension, $allowed, true)) {
+                $extension = 'pdf';
             }
 
-            $extension = strtolower($file->getClientOriginalExtension());
-            $storedName = $slug . '-' . Str::lower(Str::random(8)) . '.' . $extension;
-            $sizeBytes = (int) $file->getSize();
-            $file->move($dir, $storedName);
+            $storedName = $slug . '-' . Str::lower(Str::random(12)) . '.' . $extension;
+            $stored = Storage::disk('learning')->putFileAs('elibrary', $file, $storedName);
+            if (! $stored) {
+                return back()->withInput()->with('error', 'Unable to store the resource file securely.');
+            }
+            $newPrivatePath = 'elibrary/' . $storedName;
 
-            $absolute = $dir . DIRECTORY_SEPARATOR . $storedName;
+            $sizeBytes = (int) $file->getSize();
+            $absolute = Storage::disk('learning')->path('elibrary/' . $storedName);
 
             $data['file_name'] = $file->getClientOriginalName();
-            $data['file_path'] = 'uploads/elibrary/' . $storedName;
+            $data['file_path'] = 'learning:' . $newPrivatePath;
             $data['format'] = strtoupper($extension);
             $data['size'] = $this->humanFileSize($sizeBytes);
 
@@ -771,19 +894,55 @@ class AdminController extends Controller
             if ($detectedPages) {
                 $data['pages'] = $detectedPages . ' Pages';
             }
+
+            if ($existing && str_starts_with((string) $existing->file_path, 'learning:elibrary/')) {
+                $oldPrivatePath = substr((string) $existing->file_path, strlen('learning:'));
+            }
         }
 
-        if ($existing) {
-            $existing->fill($data)->save();
-        } else {
-            $data['slug'] = $slug;
-            $data['created_by'] = $actor?->id;
-            ElibraryResource::create($data);
+        $before = $existing ? $this->resourceSnapshot($existing) : [];
+        try {
+            $resource = DB::transaction(function () use ($existing, $data, $slug, $actor, $before) {
+                if ($existing) {
+                    $existing->fill($data)->save();
+                    $this->audit->record('library_resource.updated', $existing, $before, $this->resourceSnapshot($existing));
+                    return $existing;
+                }
+                $data['slug'] = $slug;
+                $data['created_by'] = $actor?->id;
+                $resource = ElibraryResource::create($data);
+                $this->audit->record('library_resource.created', $resource, [], $this->resourceSnapshot($resource));
+                return $resource;
+            });
+        } catch (\Throwable $e) {
+            if ($newPrivatePath !== null && $newPrivatePath !== $oldPrivatePath) {
+                Storage::disk('learning')->delete($newPrivatePath);
+            }
+            throw $e;
+        }
+
+        if ($oldPrivatePath !== null && $oldPrivatePath !== $newPrivatePath) {
+            Storage::disk('learning')->delete($oldPrivatePath);
         }
 
         SiteContentService::flushCache();
 
         return redirect()->route('admin.elibrary')->with('success', 'Resource "' . $request->title . '" published!');
+    }
+
+    protected function resourceSnapshot(ElibraryResource $resource): array
+    {
+        return [
+            'title' => $resource->title,
+            'slug' => $resource->slug,
+            'category' => $resource->category,
+            'exam_category' => $resource->exam_category,
+            'format' => $resource->format,
+            'size' => $resource->size,
+            'pages' => $resource->pages,
+            'is_active' => (bool) $resource->is_active,
+            'has_file' => ! empty($resource->file_path),
+        ];
     }
 
     public function deleteResource($slug)
@@ -793,14 +952,25 @@ class AdminController extends Controller
         if ($resource) {
             abort_unless($this->rbac->canAccessRecord($resource), 403, 'You do not have access to this resource.');
             $path = (string) $resource->file_path;
-            if ($path !== '' && str_starts_with(str_replace('\\', '/', $path), 'uploads/elibrary/')) {
+            $before = $this->resourceSnapshot($resource);
+            $target = ['type' => 'ElibraryResource', 'id' => (int) $resource->id];
+
+            DB::transaction(function () use ($resource, $before, $target) {
+                $resource->delete();
+                $this->audit->record('library_resource.deleted', $target, $before, [], ['slug' => $resource->slug]);
+            });
+
+            if (str_starts_with($path, 'learning:elibrary/')) {
+                Storage::disk('learning')->delete(substr($path, strlen('learning:')));
+            } elseif ($path !== '' && str_starts_with(str_replace('\\', '/', $path), 'uploads/elibrary/')) {
                 $absolute = public_path($path);
                 if (is_file($absolute)) {
                     @unlink($absolute);
                 }
             }
-            $resource->delete();
         }
+
+        SiteContentService::flushCache();
 
         return redirect()->route('admin.elibrary')->with('success', 'E-Library resource deleted.');
     }
@@ -912,6 +1082,9 @@ class AdminController extends Controller
             $paragraphs = ['Medical entry test preparation guide by DoctorsInn Academic Faculty.'];
         }
 
+        $uploadedPath = $request->hasFile('image_file') ? $imagePath : null;
+        $before = $existing ? $this->legacyBlogSnapshot($existing) : [];
+
         $payload = [
             'title' => $request->title,
             'category' => $request->category,
@@ -932,12 +1105,23 @@ class AdminController extends Controller
             'is_published' => true,
         ];
 
-        if ($existing) {
-            $existing->fill($payload)->save();
-        } else {
-            $payload['slug'] = $slug;
-            $payload['created_by'] = $actor?->id;
-            Blog::create($payload);
+        try {
+            DB::transaction(function () use ($existing, $payload, $slug, $actor, $before) {
+                if ($existing) {
+                    $existing->fill($payload)->save();
+                    $this->audit->record('blog.updated', $existing, $before, $this->legacyBlogSnapshot($existing));
+                } else {
+                    $payload['slug'] = $slug;
+                    $payload['created_by'] = $actor?->id;
+                    $blog = Blog::create($payload);
+                    $this->audit->record('blog.created', $blog, [], $this->legacyBlogSnapshot($blog));
+                }
+            });
+        } catch (\Throwable $e) {
+            if ($uploadedPath) {
+                SiteContentService::deleteImage($uploadedPath);
+            }
+            throw $e;
         }
 
         SiteContentService::flushCache();
@@ -945,12 +1129,28 @@ class AdminController extends Controller
         return redirect()->route('admin.blogs')->with('success', 'Article "' . $request->title . '" saved and published!');
     }
 
+    protected function legacyBlogSnapshot(Blog $blog): array
+    {
+        return [
+            'title' => $blog->title,
+            'slug' => $blog->slug,
+            'category' => $blog->category,
+            'is_published' => (bool) $blog->is_published,
+            'status' => $blog->status,
+        ];
+    }
+
     public function deleteBlog($slug)
     {
         $blog = Blog::where('slug', $slug)->first();
         if ($blog) {
             abort_unless($this->rbac->canAccessRecord($blog), 403, 'You do not have access to this article.');
-            $blog->delete();
+            $before = $this->legacyBlogSnapshot($blog);
+            $target = ['type' => 'Blog', 'id' => (int) $blog->id];
+            DB::transaction(function () use ($blog, $before, $target) {
+                $blog->delete();
+                $this->audit->record('blog.deleted', $target, $before, [], ['slug' => $blog->slug]);
+            });
         }
         SiteContentService::flushCache();
         return redirect()->route('admin.blogs')->with('success', 'Article deleted.');
@@ -1028,11 +1228,31 @@ class AdminController extends Controller
             'site_name', 'contact_phone_1', 'whatsapp_number',
             'contact_email_1', 'contact_address',
         ];
-        foreach ($keys as $k) {
-            if ($request->has($k)) {
-                SiteContent::where('key', $k)->update(['value' => trim((string) $request->input($k))]);
+
+        DB::transaction(function () use ($request, $keys) {
+            $existing = SiteContent::query()->whereIn('key', $keys)->get()->keyBy('key');
+            $before = [];
+            $after = [];
+
+            foreach ($keys as $k) {
+                if (! $request->has($k)) {
+                    continue;
+                }
+                $record = $existing->get($k);
+                if (! $record) {
+                    continue;
+                }
+                $value = trim((string) $request->input($k));
+                $before[$k] = $record->value;
+                $record->update(['value' => $value]);
+                $after[$k] = $value;
             }
-        }
+
+            if ($before !== [] || $after !== []) {
+                $this->audit->record('settings.updated', 'SiteSettings', $before, $after);
+            }
+        });
+
         SiteContentService::flushCache();
 
         return redirect()->route('admin.settings')->with('success', 'Platform & Academy Settings saved and synced live!');

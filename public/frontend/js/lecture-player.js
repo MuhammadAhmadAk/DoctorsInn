@@ -24,7 +24,9 @@
         completedNotified: false,
         processingTimer: null,
         bufferTimer: null,
-        qualityReady: false
+        qualityReady: false,
+        subtitleTracks: [],
+        remoteTextTracks: []
     };
 
     const els = {};
@@ -39,6 +41,7 @@
         els.subtitle = $('lecture-player-subtitle');
         els.quality = $('lecture-quality-select');
         els.speed = $('lecture-speed-select');
+        els.subtitles = $('lecture-subtitle-select');
         els.loading = $('lecture-player-loading');
         els.error = $('lecture-player-error');
         els.errorText = $('lecture-error-text');
@@ -188,6 +191,8 @@
             } catch (e) { /* ignore */ }
         });
 
+        els.subtitles?.addEventListener('change', applySubtitleSelection);
+
         els.retry?.addEventListener('click', function () {
             hideError();
             requestPlaybackUrl();
@@ -306,6 +311,79 @@
             applyRateAwareSelection();
         });
         player.on('ratechange', applyRateAwareSelection);
+    }
+
+    function applySubtitleSelection() {
+        if (!state.player) return;
+        const value = els.subtitles ? els.subtitles.value : 'off';
+        const selected = value !== 'off' ? state.subtitleTracks[parseInt(value, 10)] : null;
+        const list = state.player.textTracks();
+        for (let i = 0; i < list.length; i++) {
+            const track = list[i];
+            if (track.kind !== 'subtitles' && track.kind !== 'captions') continue;
+            if (!selected) {
+                track.mode = 'disabled';
+                continue;
+            }
+            const matches = (track.language && track.language === selected.language_code)
+                || (track.label && track.label === (selected.language_label || selected.language_code));
+            track.mode = matches ? 'showing' : 'disabled';
+        }
+    }
+
+    function resetSubtitles(tracks) {
+        state.subtitleTracks = Array.isArray(tracks) ? tracks : [];
+
+        if (state.player) {
+            state.remoteTextTracks.forEach(function (remote) {
+                try { state.player.removeRemoteTextTrack(remote); } catch (e) { /* ignore */ }
+            });
+        }
+        state.remoteTextTracks = [];
+
+        const select = els.subtitles;
+        if (!select) return;
+
+        select.innerHTML = '';
+
+        if (!state.subtitleTracks.length) {
+            const none = document.createElement('option');
+            none.value = 'off';
+            none.textContent = 'No subtitles available';
+            select.appendChild(none);
+            select.disabled = true;
+            applySubtitleSelection();
+            return;
+        }
+
+        select.disabled = false;
+        const off = document.createElement('option');
+        off.value = 'off';
+        off.textContent = 'Off';
+        select.appendChild(off);
+
+        state.subtitleTracks.forEach(function (track, index) {
+            const option = document.createElement('option');
+            option.value = String(index);
+            option.textContent = track.language_label || track.language_code;
+            select.appendChild(option);
+
+            if (state.player && track.src) {
+                try {
+                    const remote = state.player.addRemoteTextTrack({
+                        kind: 'subtitles',
+                        src: track.src,
+                        srclang: track.language_code,
+                        label: track.language_label || track.language_code,
+                        default: false
+                    }, true);
+                    if (remote) state.remoteTextTracks.push(remote);
+                } catch (e) { /* track metadata will retry on next playback */ }
+            }
+        });
+
+        select.value = 'off';
+        applySubtitleSelection();
     }
 
     function onKeydown(event) {
@@ -469,6 +547,7 @@
                     showError(result.data.message || 'You are not authorized to watch this lecture.');
                     return;
                 }
+                resetSubtitles(result.data.subtitles || []);
                 playSignedUrl(result.data.url, result.data.type);
             })
             .catch(function () {
@@ -546,6 +625,7 @@
 
         show(els.container, true);
         hideError();
+        resetSubtitles([]);
         setHeader(lecture);
 
         if (lecture.status !== 'ready') {
@@ -576,6 +656,7 @@
         }
         state.lecture = null;
         cacheElements();
+        resetSubtitles([]);
         show(els.container, false);
         setLoading(false);
         show(els.processing, false);

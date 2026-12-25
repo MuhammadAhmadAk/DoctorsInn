@@ -536,6 +536,10 @@
         border-color: #5c32ff;
         box-shadow: 0 0 0 3px rgba(92, 50, 255, .1);
     }
+    .lecture-tool select:disabled {
+        opacity: .65;
+        cursor: not-allowed;
+    }
     .lecture-nav-btns {
         display: flex;
         gap: 2px;
@@ -761,6 +765,12 @@
                             <div class="lecture-player-subtitle" id="lecture-player-subtitle"></div>
                         </div>
                         <div class="lecture-player-tools">
+                            <label class="lecture-tool">
+                                <span>Subtitles</span>
+                                <select id="lecture-subtitle-select" aria-label="Subtitles" disabled>
+                                    <option value="off">No subtitles available</option>
+                                </select>
+                            </label>
                             <label class="lecture-tool">
                                 <span>Quality</span>
                                 <select id="lecture-quality-select" aria-label="Video quality">
@@ -1085,7 +1095,7 @@
                         <div class="tab-pane fade" id="resources-pane" role="tabpanel">
                             <h5 class="fw-bold text-dark mb-1" style="font-size: 15px;">Official Topic Handouts &amp; Formula Sheets</h5>
                             <p class="text-muted text-xs mb-3">Download high-yield slides, past question references, and answer keys.</p>
-                            <div id="lesson-resources-list" class="d-flex flex-column gap-2">
+                            <div id="lesson-resources-list" class="d-flex flex-column gap-2" data-handout-route-template="{{ route('course.handout', ['file' => '__FILE__']) }}">
                                 <!-- Injected dynamically via JS -->
                             </div>
                         </div>

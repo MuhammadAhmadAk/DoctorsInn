@@ -501,6 +501,11 @@
                             <a href="{{ route('student.classroom', $enrolled['slug']) }}" class="btn btn-primary py-2 fw-semibold">
                                 <img src="{{ asset('student/img/icons/play-w.png') }}" class="btn-ic me-2" alt="" width="12" height="12">Start Learning
                             </a>
+                            @if (! empty($enrolled['paid']) && ! empty($enrolled['receipt_url']))
+                                <a href="{{ $enrolled['receipt_url'] }}" class="btn btn-outline-primary py-2 fw-semibold" target="_blank" rel="noopener">
+                                    View Receipt
+                                </a>
+                            @endif
                             <button type="button" class="btn btn-link text-muted text-decoration-none py-1" data-bs-dismiss="modal">
                                 Stay on dashboard
                             </button>

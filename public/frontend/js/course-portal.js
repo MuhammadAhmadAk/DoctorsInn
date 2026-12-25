@@ -885,7 +885,7 @@ function renderResourcesList(activeTopic, course) {
         resourcesContainer.addEventListener("click", event => {
             const downloadButton = event.target.closest("[data-resource-download]");
             if (!downloadButton) return;
-            downloadResourceFile(downloadButton.dataset.resourceDownload);
+            downloadResourceFile(downloadButton.dataset.resourceDownload, downloadButton.dataset.resourceUrl);
         });
     }
 
@@ -895,6 +895,7 @@ function renderResourcesList(activeTopic, course) {
 
     if (allResources && allResources.length > 0) {
         allResources.forEach(res => {
+            const resourceUrl = String(res.url || "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
             const resHtml = `
                 <div class="resource-study-box d-flex align-items-center justify-content-between p-3 mb-2 rounded-3 border bg-light">
                     <div class="d-flex align-items-center gap-3">
@@ -906,7 +907,7 @@ function renderResourcesList(activeTopic, course) {
                             <span class="text-xs text-muted">${diIcon('cloud-download', 'meta-ic me-1', 13)} Verified MDCAT Study Resource &bull; PDF Document</span>
                         </div>
                     </div>
-                    <button type="button" data-resource-download="${res.name}" class="btn btn-sm btn-primary py-2 px-3 fw-semibold">
+                    <button type="button" data-resource-download="${res.name}" data-resource-url="${resourceUrl}" class="btn btn-sm btn-primary py-2 px-3 fw-semibold">
                         ${diIcon('download-w', 'btn-ic me-1', 12)} Download PDF
                     </button>
                 </div>
@@ -923,7 +924,36 @@ function renderResourcesList(activeTopic, course) {
     }
 }
 
-function downloadResourceFile(resourceName) {
+function resolveCourseHandoutUrl(rawUrl) {
+    const value = String(rawUrl || "").trim();
+    if (!value) return "";
+    const container = document.getElementById("lesson-resources-list");
+    const template = container ? (container.dataset.handoutRouteTemplate || "") : "";
+    const legacy = value.match(/(?:^|\/)uploads\/courses\/handouts\/([A-Za-z0-9][A-Za-z0-9._-]*)(?:[?#].*)?$/);
+    const resolved = (legacy && template)
+        ? template.replace("__FILE__", encodeURIComponent(legacy[1]))
+        : value;
+    try {
+        const parsed = new URL(resolved, window.location.origin);
+        if (parsed.origin !== window.location.origin) return "";
+        return parsed.href;
+    } catch (err) {
+        return "";
+    }
+}
+
+function downloadResourceFile(resourceName, resourceUrl) {
+    const secureUrl = resolveCourseHandoutUrl(resourceUrl);
+    if (secureUrl) {
+        const link = document.createElement("a");
+        link.href = secureUrl;
+        link.download = "";
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        return;
+    }
+
     const db = getDb();
     const courseTitle = db[activeCourseId] ? db[activeCourseId].title : "DoctorsInn Course";
     const blob = new Blob([

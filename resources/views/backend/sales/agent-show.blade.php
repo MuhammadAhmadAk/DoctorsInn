@@ -23,28 +23,17 @@
             <div class="small text-muted">Revenue: Rs {{ number_format($stats['revenue'] / 100, 2) }}</div>
         </div></div>
     </div>
-    <div class="col-sm-6 col-xl-3">
+    <div class="col-sm-6 col-xl-6">
         <div class="adm-card h-100"><div class="adm-card-body">
             <div class="small text-muted">Pending Commission</div>
             <div class="fw-bold text-dark" style="font-size: 20px;">Rs {{ number_format($stats['pending_commission'] / 100, 2) }}</div>
             <div class="small text-muted">Approved: Rs {{ number_format($stats['approved_commission'] / 100, 2) }}</div>
         </div></div>
     </div>
-    <div class="col-sm-6 col-xl-3">
+    <div class="col-sm-6 col-xl-6">
         <div class="adm-card h-100"><div class="adm-card-body">
-            <div class="small text-muted">Available Balance</div>
-            <div class="fw-bold text-dark" style="font-size: 20px;">Rs {{ number_format($stats['available_balance'] / 100, 2) }}</div>
-            <div class="small text-muted">Approved: Rs {{ number_format($stats['approved_commission'] / 100, 2) }}</div>
-            @if ($stats['post_payout_adjustments'] > 0)
-                <div class="small text-muted">Post-payout debits: Rs {{ number_format($stats['post_payout_adjustments'] / 100, 2) }}</div>
-            @endif
-        </div></div>
-    </div>
-    <div class="col-sm-6 col-xl-3">
-        <div class="adm-card h-100"><div class="adm-card-body">
-            <div class="small text-muted">Paid Commission</div>
+            <div class="small text-muted">Settled Commission</div>
             <div class="fw-bold text-dark" style="font-size: 20px;">Rs {{ number_format($stats['paid_commission'] / 100, 2) }}</div>
-            <div class="small text-muted">Reversed: Rs {{ number_format($stats['reversed_commission'] / 100, 2) }}</div>
         </div></div>
     </div>
     <div class="col-sm-6 col-xl-3">
@@ -140,9 +129,6 @@
                                 <td class="fw-bold text-dark">{{ $commission->amountLabel() }}</td>
                                 <td>
                                     <span class="adm-badge adm-badge-primary text-capitalize">{{ $commission->status }}</span>
-                                    @if ($commission->adjustment)
-                                        <div class="small text-muted">Debit: {{ $commission->adjustment->amountLabel() }}</div>
-                                    @endif
                                 </td>
                                 <td>{{ $commission->payout ? '#' . $commission->payout->id . ' · ' . $commission->payout->payout_date?->format('d M Y') : '—' }}</td>
                             </tr>

@@ -1,0 +1,8 @@
+# Legacy e-library files are served only through the authorized download controller.
+<IfModule mod_authz_core.c>
+    Require all denied
+</IfModule>
+<IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+</IfModule>

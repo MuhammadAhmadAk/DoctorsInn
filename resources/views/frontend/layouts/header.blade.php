@@ -3,18 +3,52 @@
     $currentUserName = is_array($currentUser) ? ($currentUser['name'] ?? 'Student') : ($currentUser->name ?? 'Student');
     $currentUserEmail = is_array($currentUser) ? ($currentUser['email'] ?? '') : ($currentUser->email ?? '');
     $currentUserAvatar = is_array($currentUser) ? (($currentUser['avatar'] ?? '') ?: 'student/img/icons/avatar.png') : (($currentUser->avatar ?? '') ?: 'student/img/icons/avatar.png');
+    $seo = $seo ?? \App\Services\SeoService::forCurrentRequest(get_defined_vars());
+    $searchQueryValue = request()->routeIs('search') && is_string(request('q')) ? request('q') : '';
 @endphp
 <!doctype html>
-<html class="no-js" lang="zxx" dir="ltr">
+<html class="no-js" lang="en" dir="ltr">
 
 <head>
     <meta charset="utf-8">
     <meta http-equiv="x-ua-compatible" content="ie=edge">
-    <title>@yield('title', 'DoctorsInnElite')</title>
-    <meta name="author" content="DoctorsInnElite">
-    <meta name="description" content="@yield('meta_description', 'DoctorsInnElite - Online course & Education Platform')">
-    <meta name="keywords" content="@yield('meta_keywords', 'DoctorsInnElite, MDCAT, online courses')">
-    <meta name="robots" content="INDEX,FOLLOW">
+    <title>{{ $seo['title'] }}</title>
+    <meta name="author" content="{{ $seo['site_name'] }}">
+    <meta name="description" content="{{ $seo['description'] }}">
+    @if (!empty($seo['keywords']))
+        <meta name="keywords" content="{{ $seo['keywords'] }}">
+    @endif
+    <meta name="robots" content="{{ $seo['robots'] }}">
+    @if (!empty($seo['canonical']))
+        <link rel="canonical" href="{{ $seo['canonical'] }}">
+    @endif
+    <meta property="og:site_name" content="{{ $seo['site_name'] }}">
+    <meta property="og:type" content="{{ $seo['og_type'] }}">
+    <meta property="og:title" content="{{ $seo['og_title'] }}">
+    <meta property="og:description" content="{{ $seo['og_description'] }}">
+    @if (!empty($seo['og_url']))
+        <meta property="og:url" content="{{ $seo['og_url'] }}">
+    @endif
+    @if (!empty($seo['og_image']))
+        <meta property="og:image" content="{{ $seo['og_image'] }}">
+    @endif
+    @if (!empty($seo['blog_published_at']))
+        <meta property="article:published_time" content="{{ $seo['blog_published_at'] }}">
+    @endif
+    @if (!empty($seo['blog_modified_at']))
+        <meta property="article:modified_time" content="{{ $seo['blog_modified_at'] }}">
+    @endif
+    <meta name="twitter:card" content="{{ $seo['twitter_card'] ?? 'summary_large_image' }}">
+    <meta name="twitter:title" content="{{ $seo['twitter_title'] ?? $seo['og_title'] }}">
+    <meta name="twitter:description" content="{{ $seo['twitter_description'] ?? $seo['og_description'] }}">
+    @if (!empty($seo['twitter_image']))
+        <meta name="twitter:image" content="{{ $seo['twitter_image'] }}">
+    @endif
+    @foreach (($seo['json_ld'] ?? []) as $schema)
+        @if (is_array($schema) && !empty($schema))
+            <script type="application/ld+json">{!! \App\Services\SeoService::encodeJsonLd($schema) !!}</script>
+        @endif
+    @endforeach
     <meta name="viewport" content="width=device-width,initial-scale=1,shrink-to-fit=no">
 
     <link rel="shortcut icon" href="{{ asset($cms['site_favicon'] ?? 'frontend/img/logo/favicon.svg') }}" type="image/x-icon">
@@ -72,6 +106,13 @@
                 </div>
 
                 <div class="th-mobile-menu">
+                    <form action="{{ route('search') }}" method="GET" role="search" class="mobile-site-search mb-3 px-2">
+                        <label for="mobileSearchInput" class="visually-hidden">Search website</label>
+                        <div class="d-flex gap-2">
+                            <input id="mobileSearchInput" type="search" name="q" value="{{ $searchQueryValue }}" maxlength="100" class="form-control" placeholder="Search courses, blogs, pages..." style="border-radius: 8px; font-size: 13px;">
+                            <button type="submit" class="btn btn-primary btn-sm px-3" style="border-radius: 8px; font-size: 12px;">Search</button>
+                        </div>
+                    </form>
                     <ul>
                         <li><a href="{{ route('home') }}">Home</a></li>
                         <li><a href="{{ route('about') }}">About Us</a></li>
@@ -141,7 +182,13 @@
                         </div>
 
                         <div class="col-auto flex-shrink-0">
-                            <div class="header-profile-wrap">
+                            <div class="header-profile-wrap d-flex align-items-center gap-3">
+                                <form action="{{ route('search') }}" method="GET" role="search" class="header-search-form d-none d-lg-flex align-items-center" style="margin: 0;">
+                                    <label for="headerSearchInput" class="visually-hidden">Search website</label>
+                                    <input id="headerSearchInput" type="search" name="q" value="{{ $searchQueryValue }}" maxlength="100" placeholder="Search courses, blogs..." aria-label="Search website"
+                                        style="width: 190px; height: 38px; border: 1.5px solid #e2e8f0; border-radius: 8px 0 0 8px; padding: 0 10px; font-size: 12.5px; outline: none; background: #fff; color: #334155;">
+                                    <button type="submit" aria-label="Search" style="height: 38px; border: 1.5px solid #5C32FF; border-left: 0; border-radius: 0 8px 8px 0; background: #5C32FF; color: #fff; font-size: 12px; font-weight: 600; padding: 0 12px; cursor: pointer;">Search</button>
+                                </form>
                                 @if ($currentUser)
                                     {{-- Authenticated Student Profile & Dropdown --}}
                                     @php

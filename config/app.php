@@ -56,6 +56,9 @@ return [
 
     'url' => env('APP_URL', 'http://localhost'),
 
+    // Explicit non-production switch for showing password reset codes on screen.
+    'password_reset_show_dev_code' => (bool) env('PASSWORD_RESET_SHOW_DEV_CODE', false),
+
     'asset_url' => env('ASSET_URL', '/'),
 
     /*

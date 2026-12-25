@@ -15,6 +15,7 @@
             <select name="status" class="form-select form-select-sm" style="min-width: 130px;">
                 <option value="">All statuses</option>
                 <option value="active" @selected($status === 'active')>Active</option>
+                <option value="expired" @selected($status === 'expired')>Expired</option>
                 <option value="revoked" @selected($status === 'revoked')>Revoked</option>
             </select>
             <button type="submit" class="btn-adm btn-adm-outline"><i class="fa-solid fa-magnifying-glass"></i></button>
@@ -35,7 +36,7 @@
 @endforeach
 
 <div class="row g-3 mb-4">
-    <div class="col-sm-6 col-xl-3">
+    <div class="col-sm-6 col-xl">
         <div class="adm-card h-100">
             <div class="adm-card-body d-flex align-items-center gap-3">
                 <div class="stat-icon success" style="width: 44px; height: 44px; font-size: 18px;"><i class="fa-solid fa-user-check"></i></div>
@@ -46,7 +47,18 @@
             </div>
         </div>
     </div>
-    <div class="col-sm-6 col-xl-3">
+    <div class="col-sm-6 col-xl">
+        <div class="adm-card h-100">
+            <div class="adm-card-body d-flex align-items-center gap-3">
+                <div class="stat-icon warning" style="width: 44px; height: 44px; font-size: 18px;"><i class="fa-solid fa-clock-rotate-left"></i></div>
+                <div>
+                    <div class="fw-bold text-dark" style="font-size: 20px;">{{ number_format($stats['expired']) }}</div>
+                    <div class="small text-muted">Expired Enrollments</div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="col-sm-6 col-xl">
         <div class="adm-card h-100">
             <div class="adm-card-body d-flex align-items-center gap-3">
                 <div class="stat-icon info" style="width: 44px; height: 44px; font-size: 18px;"><i class="fa-solid fa-sack-dollar"></i></div>
@@ -57,7 +69,7 @@
             </div>
         </div>
     </div>
-    <div class="col-sm-6 col-xl-3">
+    <div class="col-sm-6 col-xl">
         <div class="adm-card h-100">
             <div class="adm-card-body d-flex align-items-center gap-3">
                 <div class="stat-icon warning" style="width: 44px; height: 44px; font-size: 18px;"><i class="fa-solid fa-hourglass-half"></i></div>
@@ -68,7 +80,7 @@
             </div>
         </div>
     </div>
-    <div class="col-sm-6 col-xl-3">
+    <div class="col-sm-6 col-xl">
         <div class="adm-card h-100">
             <div class="adm-card-body d-flex align-items-center gap-3">
                 <div class="stat-icon" style="width: 44px; height: 44px; font-size: 18px; background: #FEE2E2; color: #DC2626;"><i class="fa-solid fa-user-slash"></i></div>
@@ -107,6 +119,8 @@
                         $student = $enrollment->user;
                         $course = $enrollment->course;
                         $active = $enrollment->isActive();
+                        $expired = $enrollment->isExpired();
+                        $revoked = $enrollment->status === \App\Models\Enrollment::STATUS_REVOKED;
                     @endphp
                     <tr>
                         <td>
@@ -125,12 +139,25 @@
                             @endif
                         </td>
                         <td><span class="adm-badge adm-badge-primary text-capitalize">{{ $enrollment->source }}</span></td>
-                        <td><span class="fw-bold text-dark">{{ $enrollment->enrolled_at?->format('d M Y') ?? '—' }}</span></td>
+                        <td>
+                            <span class="fw-bold text-dark">{{ $enrollment->enrolled_at?->format('d M Y') ?? '—' }}</span>
+                            @if ($enrollment->expires_at)
+                                <div class="small text-muted">
+                                    {{ $expired ? 'Expired' : 'Expires' }} {{ $enrollment->expires_at->format('d M Y, h:i A') }}
+                                </div>
+                            @else
+                                <div class="small text-muted">No expiry</div>
+                            @endif
+                        </td>
                         <td>
                             @if ($active)
                                 <span class="adm-badge adm-badge-success">Active</span>
-                            @else
+                            @elseif ($expired)
+                                <span class="adm-badge adm-badge-warning">Expired</span>
+                            @elseif ($revoked)
                                 <span class="adm-badge" style="background: #FEE2E2; color: #B91C1C;">Revoked</span>
+                            @else
+                                <span class="adm-badge adm-badge-primary">{{ $enrollment->statusLabel() }}</span>
                             @endif
                         </td>
                         <td>
@@ -210,6 +237,7 @@
                             <th>Amount</th>
                             <th>Status</th>
                             <th>Date</th>
+                            <th>Receipt</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -234,10 +262,19 @@
                                     <span class="adm-badge {{ $badge[0] }}">{{ $badge[1] }}</span>
                                 </td>
                                 <td><span class="small text-muted">{{ $order->created_at?->format('d M, h:i A') }}</span></td>
+                                <td>
+                                    @if ($order->isPaid())
+                                        <a href="{{ route('admin.enrollments.receipt', ['reference' => $order->reference]) }}" class="btn-adm btn-adm-outline" title="View receipt" target="_blank" rel="noopener">
+                                            Receipt
+                                        </a>
+                                    @else
+                                        <span class="text-muted">—</span>
+                                    @endif
+                                </td>
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="6" class="text-center text-muted py-4">No payment orders yet.</td>
+                                <td colspan="7" class="text-center text-muted py-4">No payment orders yet.</td>
                             </tr>
                         @endforelse
                     </tbody>

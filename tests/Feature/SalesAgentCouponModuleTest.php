@@ -3,7 +3,6 @@
 namespace Tests\Feature;
 
 use App\Models\Commission;
-use App\Models\CommissionAdjustment;
 use App\Models\Coupon;
 use App\Models\CouponUsage;
 use App\Models\Course;
@@ -19,6 +18,7 @@ use App\Services\SafepayService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 use Laravel\Socialite\Facades\Socialite;
 use Mockery;
@@ -368,7 +368,7 @@ class SalesAgentCouponModuleTest extends TestCase
             ->assertRedirect(route('admin.dashboard'));
         $this->assertSame(Commission::STATUS_PENDING, $commission->fresh()->status);
 
-        $session->post(route('admin.sales.commissions.reverse', $commission), ['reason' => 'Nope'])
+        $session->post(route('admin.sales.commissions.reject', $commission), ['reason' => 'Nope'])
             ->assertRedirect(route('admin.dashboard'));
         $this->assertSame(Commission::STATUS_PENDING, $commission->fresh()->status);
 
@@ -673,7 +673,7 @@ class SalesAgentCouponModuleTest extends TestCase
         $this->assertSame(0, Commission::count());
 
         // Confirmed payment: paid order, redeemed usage, enrollment and one pending commission.
-        $this->assertTrue($payments->applyTracker($order->fresh(), ['state' => 'TRACKER_ENDED', 'amount' => 800000]));
+        $this->assertTrue($payments->applyTracker($order->fresh(), ['state' => 'TRACKER_ENDED', 'amount' => 800000, 'currency' => 'PKR']));
         $order->refresh();
 
         $this->assertSame(Order::STATUS_PAID, $order->status);
@@ -696,7 +696,7 @@ class SalesAgentCouponModuleTest extends TestCase
         $this->assertSame(Commission::STATUS_PENDING, $commission->status);
 
         // Repeated callbacks are idempotent.
-        $this->assertTrue($payments->applyTracker($order->fresh(), ['state' => 'TRACKER_ENDED', 'amount' => 800000]));
+        $this->assertTrue($payments->applyTracker($order->fresh(), ['state' => 'TRACKER_ENDED', 'amount' => 800000, 'currency' => 'PKR']));
         $this->assertSame(1, Enrollment::count());
         $this->assertSame(1, Commission::count());
         $this->assertSame(1, CouponUsage::count());
@@ -759,7 +759,7 @@ class SalesAgentCouponModuleTest extends TestCase
         $this->assertNotSame($order->id, $secondOrder->id);
 
         // A mismatched paid amount fails the order and releases the reservation.
-        $this->assertFalse($payments->applyTracker($secondOrder, ['state' => 'TRACKER_ENDED', 'amount' => 100]));
+        $this->assertFalse($payments->applyTracker($secondOrder, ['state' => 'TRACKER_ENDED', 'amount' => 100, 'currency' => 'PKR']));
         $this->assertSame(Order::STATUS_FAILED, $secondOrder->fresh()->status);
         $this->assertSame(CouponUsage::STATUS_RELEASED, CouponUsage::where('order_id', $secondOrder->id)->first()->status);
         $this->assertSame(0, Commission::count());
@@ -790,7 +790,7 @@ class SalesAgentCouponModuleTest extends TestCase
         $order = Order::first();
         $payments = app(PaymentService::class);
 
-        $this->assertTrue($payments->applyTracker($order, ['state' => 'TRACKER_ENDED', 'amount' => 800000]));
+        $this->assertTrue($payments->applyTracker($order, ['state' => 'TRACKER_ENDED', 'amount' => 800000, 'currency' => 'PKR']));
         $order->refresh();
         $this->assertSame(Order::STATUS_PAID, $order->status);
 
@@ -800,7 +800,7 @@ class SalesAgentCouponModuleTest extends TestCase
         $commissionId = Commission::first()->id;
 
         // A late mismatch, cancellation or expiry must never rewrite a paid order.
-        $this->assertTrue($payments->applyTracker($order, ['state' => 'TRACKER_ENDED', 'amount' => 100]));
+        $this->assertTrue($payments->applyTracker($order, ['state' => 'TRACKER_ENDED', 'amount' => 100, 'currency' => 'PKR']));
         $this->assertFalse($payments->applyTracker($order, ['state' => 'TRACKER_CANCELLED']));
         $this->assertFalse($payments->applyTracker($order, ['state' => 'TRACKER_EXPIRED']));
         $payments->markCancelled($order);
@@ -815,7 +815,7 @@ class SalesAgentCouponModuleTest extends TestCase
 
         // Duplicate paid callbacks stay idempotent and preserve the redemption timestamp.
         Carbon::setTestNow(Carbon::now()->addMinutes(5));
-        $this->assertTrue($payments->applyTracker($order, ['state' => 'TRACKER_ENDED', 'amount' => 800000]));
+        $this->assertTrue($payments->applyTracker($order, ['state' => 'TRACKER_ENDED', 'amount' => 800000, 'currency' => 'PKR']));
         Carbon::setTestNow();
 
         $this->assertSame($redeemedAt, $usage->fresh()->redeemed_at->toDateTimeString());
@@ -866,7 +866,7 @@ class SalesAgentCouponModuleTest extends TestCase
         $this->assertSame(CouponUsage::STATUS_RELEASED, $usage->fresh()->status);
 
         // Only a valid payment re-activates the reservation as a redemption.
-        $this->assertTrue($payments->applyTracker($order, ['state' => 'TRACKER_ENDED', 'amount' => 800000]));
+        $this->assertTrue($payments->applyTracker($order, ['state' => 'TRACKER_ENDED', 'amount' => 800000, 'currency' => 'PKR']));
         $this->assertSame(Order::STATUS_PAID, $order->fresh()->status);
         $this->assertSame(CouponUsage::STATUS_REDEEMED, $usage->fresh()->status);
         $this->assertSame(1, Commission::count());
@@ -1026,7 +1026,7 @@ class SalesAgentCouponModuleTest extends TestCase
         $this->assertSame(1, CouponUsage::count());
     }
 
-    public function test_commission_review_payout_and_reversal_preserve_ledger(): void
+    public function test_commission_review_and_manual_settlement_preserve_history(): void
     {
         $admin = $this->makeSuperAdmin();
         $session = $this->adminSession($admin);
@@ -1141,65 +1141,51 @@ class SalesAgentCouponModuleTest extends TestCase
         $session->post(route('admin.sales.commissions.reject', $commissionA), ['reason' => 'Late'])->assertSessionHasErrors('commission');
         $this->assertSame(Commission::STATUS_PAID, $commissionA->fresh()->status);
 
-        // Reversal preserves the row and its payout link with an audit reason.
-        $session->post(route('admin.sales.commissions.reverse', $commissionA), [])->assertSessionHasErrors('reason');
-        $session->post(route('admin.sales.commissions.reverse', $commissionA), ['reason' => 'Chargeback'])
-            ->assertRedirect();
-
-        $reversed = $commissionA->fresh();
-        $this->assertSame(Commission::STATUS_REVERSED, $reversed->status);
-        $this->assertSame(Commission::STATUS_PAID, $reversed->reversed_from_status);
-        $this->assertSame($payout->id, $reversed->payout_id);
-        $this->assertSame('Chargeback', $reversed->reversal_reason);
-        $this->assertSame($admin->id, (int) $reversed->reversed_by);
-        $this->assertNotNull($reversed->reversed_at);
+        // Settlement history and the paid commission link stay intact.
         $this->assertDatabaseCount('sales_payouts', 1);
         $this->assertDatabaseCount('commissions', 3);
-
-        // Post-payout reversal creates a traceable debit without altering the payout row.
-        $adjustment = CommissionAdjustment::where('commission_id', $commissionA->id)->first();
-        $this->assertNotNull($adjustment);
-        $this->assertSame($agent->id, $adjustment->sales_agent_id);
-        $this->assertSame($payout->id, $adjustment->payout_id);
-        $this->assertSame(CommissionAdjustment::TYPE_DEBIT, $adjustment->type);
-        $this->assertSame(80000, $adjustment->amount);
-        $this->assertSame('Chargeback', $adjustment->reason);
-        $this->assertSame($admin->id, (int) $adjustment->created_by);
         $this->assertSame(80000, (int) $payout->fresh()->amount);
-        $this->assertSame(1, CommissionAdjustment::count());
+        $this->assertSame($payout->id, $commissionA->fresh()->payout_id);
+        $this->assertSame('TXN-001', $payout->transaction_reference);
+        $this->assertSame('Monthly payout', $payout->notes);
 
-        // Admin and agent views reflect the debit while payout history stays gross.
+        // The simplified module has no reversal route, permission or adjustment ledger.
+        $this->assertFalse(\Illuminate\Support\Facades\Route::has('admin.sales.commissions.reverse'));
+        $this->assertNotContains('commissions.reverse', app(\App\Services\PermissionService::class)->permissionKeys());
+        $this->assertFalse(Schema::hasTable('commission_adjustments'));
+
         $session->get(route('admin.sales.agents.show', $agent))
             ->assertOk()
             ->assertViewHas('stats', function (array $stats) {
-                return $stats['post_payout_adjustments'] === 80000
-                    && $stats['available_balance'] === -80000;
+                return $stats['pending_commission'] === 0
+                    && $stats['approved_commission'] === 0
+                    && $stats['paid_commission'] === 80000;
             })
-            ->assertSee('Post-payout debits: Rs 800.00');
+            ->assertSee('Settled Commission')
+            ->assertDontSee('Post-payout debits')
+            ->assertDontSee('Reversed');
 
         $session->get(route('admin.sales.reports'))
             ->assertOk()
-            ->assertViewHas('postPayoutAdjustments', 80000);
+            ->assertDontSee('Post-payout Debits')
+            ->assertDontSee('Reversed Commissions');
 
         $this->actingAs($agent->user)
             ->get(route('agent.dashboard'))
             ->assertOk()
-            ->assertViewHas('adjustmentTotal', 80000)
-            ->assertViewHas('availableBalance', -80000)
-            ->assertSee('Post-payout debits: Rs 800.00');
+            ->assertViewHas('commissionTotals', function (array $totals) {
+                return $totals['pending']['amount'] === 0
+                    && $totals['approved']['amount'] === 0
+                    && $totals['paid']['amount'] === 80000;
+            })
+            ->assertSee('Settled Commission')
+            ->assertDontSee('Post-payout debits')
+            ->assertDontSee('Recoverable debits');
 
-        // Reversing an approved (unpaid) commission creates no debit adjustment.
-        $session->post(route('admin.sales.commissions.reverse', $commissionOther), ['reason' => 'Unpaid correction'])
-            ->assertRedirect();
-        $this->assertSame(Commission::STATUS_REVERSED, $commissionOther->fresh()->status);
-        $this->assertSame(Commission::STATUS_APPROVED, $commissionOther->fresh()->reversed_from_status);
-        $this->assertSame(1, CommissionAdjustment::count());
-
-        $session->post(route('admin.sales.commissions.reverse', $commissionA), ['reason' => 'Again'])
-            ->assertSessionHasErrors('commission');
-        $session->post(route('admin.sales.commissions.reverse', $commissionB), ['reason' => 'Again'])
-            ->assertSessionHasErrors('commission');
-        $this->assertSame(1, CommissionAdjustment::count());
+        $session->get(route('admin.sales.commissions', ['agent_id' => $agent->id]))
+            ->assertOk()
+            ->assertSee('Settled')
+            ->assertDontSee('Reverse');
     }
 
     public function test_agent_dashboard_is_restricted_and_shows_only_own_records(): void
@@ -1373,8 +1359,9 @@ class SalesAgentCouponModuleTest extends TestCase
             ->assertViewHas('commissionTotals', function ($totals) {
                 return $totals['pending']['amount'] === 80000
                     && $totals['approved']['amount'] === 50000
+                    && $totals['rejected']['amount'] === 0
                     && $totals['paid']['amount'] === 90000
-                    && $totals['reversed']['amount'] === 0;
+                    && ! array_key_exists('reversed', $totals);
             });
 
         // Date range filter.

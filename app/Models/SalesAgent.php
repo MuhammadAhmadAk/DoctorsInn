@@ -52,16 +52,6 @@ class SalesAgent extends Model
         return $this->hasMany(SalesPayout::class);
     }
 
-    public function adjustments(): HasMany
-    {
-        return $this->hasMany(CommissionAdjustment::class);
-    }
-
-    public function adjustmentsTotal(): int
-    {
-        return (int) $this->adjustments()->sum('amount');
-    }
-
     public function isOperational(): bool
     {
         return $this->is_active

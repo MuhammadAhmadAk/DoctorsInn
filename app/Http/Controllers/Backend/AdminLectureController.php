@@ -5,7 +5,10 @@ namespace App\Http\Controllers\Backend;
 use App\Http\Controllers\Controller;
 use App\Jobs\ProcessLectureVideoJob;
 use App\Models\Course;
+use App\Models\LectureSubtitle;
 use App\Models\LectureVideo;
+use App\Services\AuditLogger;
+use App\Services\LectureSubtitleService;
 use App\Services\PermissionService;
 use App\Services\VideoProcessingService;
 use Illuminate\Http\JsonResponse;
@@ -18,8 +21,11 @@ use Throwable;
 
 class AdminLectureController extends Controller
 {
-    public function __construct(protected PermissionService $rbac)
-    {
+    public function __construct(
+        protected PermissionService $rbac,
+        protected LectureSubtitleService $subtitles,
+        protected AuditLogger $audit
+    ) {
     }
 
     public function store(Request $request): JsonResponse
@@ -74,26 +80,42 @@ class AdminLectureController extends Controller
 
         $binaries = app(VideoProcessingService::class)->binaryStatus();
         $ffmpegReady = (bool) ($binaries['ffmpeg'] && $binaries['ffprobe']);
+        $message = 'Video uploaded. Processing has started in the background.';
 
         if (! $ffmpegReady) {
-            // No transcoder available: publish the original file via a signed
-            // progressive route so topic lectures still play immediately.
-            $video->forceFill([
-                'status' => 'ready',
-                'progress' => 100,
-                'error_message' => null,
-                'qualities' => null,
-                'hls_path' => null,
-                'processed_at' => now(),
-            ])->save();
+            $support = app(VideoProcessingService::class)->directPlaybackSupport(
+                $video->originalAbsolutePath(),
+                $extension
+            );
+
+            if ($support['allowed']) {
+                $video->forceFill([
+                    'status' => 'ready',
+                    'progress' => 100,
+                    'error_message' => null,
+                    'mime_type' => $support['mime'],
+                    'qualities' => null,
+                    'hls_path' => null,
+                    'processed_at' => now(),
+                ])->save();
+                $message = 'Video uploaded and is ready to play directly. Install FFmpeg to enable adaptive HLS.';
+            } else {
+                $video->forceFill([
+                    'status' => 'failed',
+                    'progress' => 0,
+                    'error_message' => $support['error'],
+                    'qualities' => null,
+                    'hls_path' => null,
+                    'processed_at' => null,
+                ])->save();
+                $message = (string) $support['error'];
+            }
         } else {
             $this->dispatchProcessing($video);
         }
 
         return response()->json([
-            'message' => $ffmpegReady
-                ? 'Video uploaded. Processing has started in the background.'
-                : 'Video uploaded and is ready to play. Install FFmpeg to enable adaptive HLS.',
+            'message' => $message,
             'lecture' => $this->serialize($video->fresh()),
             'ffmpeg_available' => $ffmpegReady,
         ], 201);
@@ -163,8 +185,9 @@ class AdminLectureController extends Controller
                 @unlink($logFile);
             }
 
-            // 4. Delete progress tracking records
+            // 4. Delete progress tracking records and dedicated subtitle files
             $video->progressRecords()->delete();
+            $this->subtitles->deleteForLecture($video);
 
             // 5. Delete database record
             $video->delete();
@@ -174,11 +197,140 @@ class AdminLectureController extends Controller
                 'message' => 'Lecture video and all associated media files permanently deleted.',
             ]);
         } catch (Throwable $e) {
+            $actor = $this->rbac->actingAdmin();
+
+            Log::error('Failed to delete lecture video', [
+                'lecture_video_id' => $video->id,
+                'course_id' => $video->course_id,
+                'actor_admin_id' => $actor?->id,
+                'actor_email' => $actor?->email,
+                'exception' => get_class($e),
+                'error' => $e->getMessage(),
+                'file' => $e->getFile(),
+                'line' => $e->getLine(),
+            ]);
+
             return response()->json([
                 'success' => false,
-                'message' => 'Failed to delete lecture: ' . $e->getMessage(),
+                'message' => 'Unable to delete the lecture video. Please try again or contact support.',
             ], 500);
         }
+    }
+
+    public function storeSubtitle(Request $request, LectureVideo $video): JsonResponse
+    {
+        abort_unless($this->canAccessLecture($video), 403, 'You do not have access to this lecture.');
+        abort_if($video->status !== 'ready', 422, 'Subtitles can only be added to a ready lecture.');
+
+        $maxKb = max(16, (int) config('video.subtitle_max_kb', 512));
+        $data = $request->validate([
+            'language_code' => ['required', 'string', 'max:12'],
+            'language_label' => ['required', 'string', 'max:80'],
+            'file' => ['required', 'file', 'max:' . $maxKb],
+        ]);
+
+        try {
+            $subtitle = $this->subtitles->create(
+                $video,
+                $request->file('file'),
+                (string) $data['language_code'],
+                (string) $data['language_label'],
+                $this->rbac->actingAdmin()
+            );
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            throw $e;
+        }
+
+        $snapshot = $this->subtitleAuditSnapshot($subtitle->fresh());
+        $this->audit->record(
+            'lecture.subtitle.created',
+            $subtitle,
+            [],
+            $snapshot,
+            [
+                'lecture_id' => $video->id,
+                'course_id' => $video->course_id,
+                'language_code' => $subtitle->language_code,
+            ]
+        );
+
+        return response()->json([
+            'message' => 'Subtitle track added.',
+            'subtitle' => $this->subtitles->serialize($subtitle->fresh()),
+            'subtitles' => $this->serializeSubtitles($video),
+        ], 201);
+    }
+
+    public function updateSubtitle(Request $request, LectureVideo $video, LectureSubtitle $subtitle): JsonResponse
+    {
+        abort_unless($this->canAccessLecture($video), 403, 'You do not have access to this lecture.');
+        abort_if((int) $subtitle->lecture_video_id !== (int) $video->id, 404);
+
+        $maxKb = max(16, (int) config('video.subtitle_max_kb', 512));
+        $data = $request->validate([
+            'language_code' => ['required', 'string', 'max:12'],
+            'language_label' => ['required', 'string', 'max:80'],
+            'file' => ['nullable', 'file', 'max:' . $maxKb],
+        ]);
+
+        $before = $this->subtitleAuditSnapshot($subtitle);
+        $replaced = $request->hasFile('file');
+
+        $subtitle = $this->subtitles->update(
+            $subtitle,
+            (string) $data['language_code'],
+            (string) $data['language_label'],
+            $request->file('file')
+        );
+
+        $after = $this->subtitleAuditSnapshot($subtitle->fresh());
+        $this->audit->record(
+            $replaced ? 'lecture.subtitle.replaced' : 'lecture.subtitle.updated',
+            $subtitle,
+            $before,
+            $after,
+            [
+                'lecture_id' => $video->id,
+                'course_id' => $video->course_id,
+                'language_code' => $subtitle->language_code,
+            ]
+        );
+
+        return response()->json([
+            'message' => $replaced ? 'Subtitle file replaced.' : 'Subtitle details updated.',
+            'subtitle' => $this->subtitles->serialize($subtitle->fresh()),
+            'subtitles' => $this->serializeSubtitles($video),
+        ]);
+    }
+
+    public function destroySubtitle(LectureVideo $video, LectureSubtitle $subtitle): JsonResponse
+    {
+        abort_unless($this->canAccessLecture($video), 403, 'You do not have access to this lecture.');
+        abort_if((int) $subtitle->lecture_video_id !== (int) $video->id, 404);
+
+        $before = $this->subtitleAuditSnapshot($subtitle);
+        $subtitleId = $subtitle->id;
+        $language = $subtitle->language_code;
+
+        $this->subtitles->delete($subtitle);
+
+        $this->audit->record(
+            'lecture.subtitle.deleted',
+            $subtitle,
+            $before,
+            [],
+            [
+                'lecture_id' => $video->id,
+                'course_id' => $video->course_id,
+                'subtitle_id' => $subtitleId,
+                'language_code' => $language,
+            ]
+        );
+
+        return response()->json([
+            'message' => 'Subtitle track removed.',
+            'subtitles' => $this->serializeSubtitles($video),
+        ]);
     }
 
     protected function canAccessLecture(LectureVideo $video): bool
@@ -289,7 +441,32 @@ class AdminLectureController extends Controller
             'course_id' => $video->course_id,
             'topic_id' => $video->topic_id,
             'size_bytes' => $video->size_bytes,
+            'subtitles' => $this->serializeSubtitles($video),
             'updated_at' => optional($video->updated_at)->toIso8601String(),
+        ];
+    }
+
+    protected function serializeSubtitles(LectureVideo $video): array
+    {
+        if (! $video->id) {
+            return [];
+        }
+
+        return LectureSubtitle::where('lecture_video_id', $video->id)
+            ->orderBy('language_label')
+            ->get()
+            ->map(fn (LectureSubtitle $subtitle) => $this->subtitles->serialize($subtitle))
+            ->all();
+    }
+
+    protected function subtitleAuditSnapshot(LectureSubtitle $subtitle): array
+    {
+        return [
+            'language_code' => $subtitle->language_code,
+            'language_label' => $subtitle->language_label,
+            'source_format' => $subtitle->source_format,
+            'original_filename' => $subtitle->original_filename,
+            'size_bytes' => (int) $subtitle->size_bytes,
         ];
     }
 

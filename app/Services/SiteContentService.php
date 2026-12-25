@@ -24,6 +24,7 @@ class SiteContentService
     public const CACHE_TESTS = 'cms_tests_all_v1';
     public const CACHE_ELIBRARY = 'cms_elibrary_all_v1';
     public const CACHE_FAQS = 'cms_faqs_all_v1';
+    public const CACHE_SITEMAP_VERSION = 'seo_sitemap_version_v1';
 
     /**
      * Writes flush these keys immediately; the TTL only bounds staleness when a
@@ -50,6 +51,12 @@ class SiteContentService
         ] as $key) {
             Cache::forget($key);
         }
+
+        Cache::put(
+            self::CACHE_SITEMAP_VERSION,
+            ((int) Cache::get(self::CACHE_SITEMAP_VERSION, 1)) + 1,
+            now()->addYear()
+        );
     }
 
     /**
@@ -58,6 +65,18 @@ class SiteContentService
     public static function uploadImage(?UploadedFile $file, string $subfolder = 'cms'): ?string
     {
         return ImageOptimizerService::storeOptimized($file, $subfolder);
+    }
+
+    public static function deleteImage(?string $relativePath): void
+    {
+        $path = str_replace('\\', '/', ltrim((string) $relativePath, '/'));
+        if ($path === '' || ! str_starts_with($path, 'uploads/') || str_contains($path, '..')) {
+            return;
+        }
+        $absolute = public_path($path);
+        if (is_file($absolute)) {
+            @unlink($absolute);
+        }
     }
 
     /**
@@ -128,9 +147,10 @@ class SiteContentService
                     ->toArray();
 
                 $blogs = Blog::query()
-                    ->select(['id', 'slug', 'title', 'category', 'short_description', 'image', 'read_time', 'date_day', 'date_month', 'date_year'])
-                    ->where('is_published', true)
+                    ->publiclyVisible()
+                    ->select(['id', 'slug', 'title', 'category', 'short_description', 'content', 'image', 'author', 'tags', 'read_time', 'date_day', 'date_month', 'date_year', 'is_published', 'status', 'published_at'])
                     ->orderBy('sort_order')
+                    ->orderByDesc('published_at')
                     ->orderByDesc('created_at')
                     ->limit(3)
                     ->get()
@@ -195,18 +215,30 @@ class SiteContentService
 
     public static function getAllBlogs(): array
     {
-        return self::rememberTableQuery(
+        $blogs = self::rememberTableQuery(
             self::CACHE_BLOGS,
             'blogs',
             fn () => Blog::query()
                 ->where('is_published', true)
+                ->whereIn('status', [Blog::STATUS_PUBLISHED, Blog::STATUS_SCHEDULED])
                 ->orderBy('sort_order')
+                ->orderByDesc('published_at')
                 ->orderByDesc('created_at')
                 ->get()
                 ->mapWithKeys(fn ($b) => [$b->slug => $b->toFrontendArray()])
                 ->toArray(),
             fn () => []
         );
+
+        $now = now();
+        return array_filter($blogs, function ($blog) use ($now) {
+            if (empty($blog['published_at'])) {
+                return true;
+            }
+
+            $publishedAt = strtotime((string) $blog['published_at']);
+            return $publishedAt === false || $publishedAt <= $now->timestamp;
+        });
     }
 
     public static function getAllTests(): array

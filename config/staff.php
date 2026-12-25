@@ -63,9 +63,43 @@ return [
         ],
         'students' => [
             'label' => 'Students',
-            'description' => 'Student directory and progress overview.',
+            'description' => 'Student directory, profiles and enrollment/order history.',
             'actions' => [
-                'view' => 'View students',
+                'view' => 'View student profiles & history',
+            ],
+        ],
+        'student_management' => [
+            'label' => 'Student Management',
+            'description' => 'Sensitive student account actions: activation status and forced sign-out.',
+            'actions' => [
+                'edit' => 'Activate / deactivate student accounts',
+                'manage_sessions' => 'Force sign out student sessions',
+            ],
+        ],
+        'announcements' => [
+            'label' => 'Announcements',
+            'description' => 'Student portal announcements, targeting and publication lifecycle.',
+            'actions' => [
+                'view' => 'View announcements',
+                'create' => 'Create announcements',
+                'edit' => 'Edit announcements',
+                'publish' => 'Publish / unpublish announcements',
+                'archive' => 'Archive announcements',
+                'delete' => 'Delete announcements',
+            ],
+        ],
+        'orders' => [
+            'label' => 'Orders',
+            'description' => 'Centralized payment order listing, details and receipts.',
+            'actions' => [
+                'view' => 'View orders, payment details & receipts',
+            ],
+        ],
+        'audit_logs' => [
+            'label' => 'Audit Logs',
+            'description' => 'Append-only administrative audit trail and security events.',
+            'actions' => [
+                'view' => 'View audit logs',
             ],
         ],
         'enrollments' => [
@@ -133,12 +167,11 @@ return [
         ],
         'commissions' => [
             'label' => 'Commissions & Payouts',
-            'description' => 'Commission review, approval, rejection, payout recording and reversals.',
+            'description' => 'Commission review, approval, rejection and manual settlement recording.',
             'actions' => [
                 'view' => 'View commissions & payout history',
                 'approve' => 'Approve / reject commissions',
-                'payout' => 'Process & record payouts',
-                'reverse' => 'Reverse commissions',
+                'payout' => 'Process & record manual settlements',
             ],
         ],
     ],
@@ -154,12 +187,14 @@ return [
         'edit' => 'Edit',
         'delete' => 'Delete',
         'approve' => 'Approve',
+        'publish' => 'Publish',
+        'archive' => 'Archive',
         'revoke' => 'Revoke',
         'restore' => 'Restore',
         'activate' => 'Activate',
+        'manage_sessions' => 'Sessions',
         'manage' => 'Manage',
         'payout' => 'Payout',
-        'reverse' => 'Reverse',
     ],
 
     /*

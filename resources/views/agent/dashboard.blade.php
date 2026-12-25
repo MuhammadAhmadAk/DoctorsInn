@@ -31,22 +31,15 @@
     </div>
     <div class="col-sm-6 col-xl-3">
         <div class="adm-card h-100"><div class="adm-card-body">
-            <div class="small text-muted">Available Balance</div>
-            <div class="fw-bold text-dark" style="font-size: 20px;">Rs {{ number_format($availableBalance / 100, 2) }}</div>
-            <div class="small text-muted">Approved: Rs {{ number_format(($commissionTotals['approved']['amount'] ?? 0) / 100, 2) }} · Pending: Rs {{ number_format(($commissionTotals['pending']['amount'] ?? 0) / 100, 2) }}</div>
-            @if ($adjustmentTotal > 0)
-                <div class="small text-muted">Post-payout debits: Rs {{ number_format($adjustmentTotal / 100, 2) }}</div>
-            @endif
+            <div class="small text-muted">Pending Commission</div>
+            <div class="fw-bold text-dark" style="font-size: 20px;">Rs {{ number_format(($commissionTotals['pending']['amount'] ?? 0) / 100, 2) }}</div>
+            <div class="small text-muted">Approved: Rs {{ number_format(($commissionTotals['approved']['amount'] ?? 0) / 100, 2) }}</div>
         </div></div>
     </div>
     <div class="col-sm-6 col-xl-3">
         <div class="adm-card h-100"><div class="adm-card-body">
-            <div class="small text-muted">Paid Commission</div>
+            <div class="small text-muted">Settled Commission</div>
             <div class="fw-bold text-dark" style="font-size: 20px;">Rs {{ number_format(($commissionTotals['paid']['amount'] ?? 0) / 100, 2) }}</div>
-            <div class="small text-muted">Reversed: Rs {{ number_format(($commissionTotals['reversed']['amount'] ?? 0) / 100, 2) }}</div>
-            @if ($adjustmentTotal > 0)
-                <div class="small text-muted">Recoverable debits: Rs {{ number_format($adjustmentTotal / 100, 2) }}</div>
-            @endif
         </div></div>
     </div>
 </div>
@@ -135,7 +128,6 @@
                                     'approved' => 'adm-badge-primary',
                                     'rejected' => 'adm-badge-danger',
                                     'paid' => 'adm-badge-success',
-                                    'reversed' => 'adm-badge-danger',
                                 ][$commission->status] ?? 'adm-badge-primary';
                             @endphp
                             <tr>
@@ -151,9 +143,6 @@
                                     <span class="adm-badge {{ $statusBadge }} text-capitalize">{{ $commission->status }}</span>
                                     @if ($commission->rejection_reason)
                                         <div class="small text-muted">{{ $commission->rejection_reason }}</div>
-                                    @endif
-                                    @if ($commission->reversal_reason)
-                                        <div class="small text-muted">{{ $commission->reversal_reason }}</div>
                                     @endif
                                 </td>
                             </tr>

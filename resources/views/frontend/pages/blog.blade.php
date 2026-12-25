@@ -130,6 +130,12 @@
                 </div>
             @endif
 
+            @if (isset($paginator) && $paginator->hasPages())
+                <div class="d-flex justify-content-center mt-40 blog-pagination">
+                    {{ $paginator->links('pagination::bootstrap-5') }}
+                </div>
+            @endif
+
         </div>
     </section>
 

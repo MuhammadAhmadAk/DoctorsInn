@@ -4,11 +4,17 @@ namespace App\Http\Controllers;
 
 use App\Models\Course;
 use App\Models\CourseReview;
+use App\Services\AuditLogger;
 use App\Services\SiteContentService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class CourseReviewController extends Controller
 {
+    public function __construct(protected AuditLogger $audit)
+    {
+    }
+
     public function store(Request $request, string $slug)
     {
         $course = Course::where('slug', $slug)
@@ -37,38 +43,59 @@ class CourseReviewController extends Controller
         $name  = $user ? $user->name : trim($validated['name']);
         $email = $user ? $user->email : (isset($validated['email']) ? trim($validated['email']) : null);
 
-        $review = CourseReview::create([
-            'course_id' => $course->id,
-            'user_id'   => $user?->id,
-            'name'      => $name,
-            'email'     => $email,
-            'rating'    => (int) $validated['rating'],
-            'comment'   => trim($validated['comment']),
-            'status'    => 'approved',
-        ]);
+        $status = $user ? 'approved' : 'pending';
 
-        // Dynamically update course aggregate rating & count
-        $approvedReviews = $course->reviewsList()->where('status', 'approved')->get();
-        if ($approvedReviews->isNotEmpty()) {
-            $avgRating = round($approvedReviews->avg('rating'), 1);
-            $count = $approvedReviews->count();
-            $course->update([
-                'rating'       => (string) $avgRating,
-                'rating_count' => $count >= 1000 ? (round($count / 1000, 1) . 'k+') : (string) $count,
+        $review = DB::transaction(function () use ($course, $user, $name, $email, $validated, $status) {
+            $review = CourseReview::create([
+                'course_id' => $course->id,
+                'user_id'   => $user?->id,
+                'name'      => $name,
+                'email'     => $email,
+                'rating'    => (int) $validated['rating'],
+                'comment'   => trim($validated['comment']),
+                'status'    => $status,
             ]);
-        }
+
+            if ($status === 'approved') {
+                $approvedReviews = $course->reviewsList()->where('status', 'approved')->get();
+                if ($approvedReviews->isNotEmpty()) {
+                    $avgRating = round($approvedReviews->avg('rating'), 1);
+                    $count = $approvedReviews->count();
+                    $course->update([
+                        'rating'       => (string) $avgRating,
+                        'rating_count' => $count >= 1000 ? (round($count / 1000, 1) . 'k+') : (string) $count,
+                    ]);
+                }
+            }
+
+            $this->audit->recordFor(null, 'review.submitted', $review, [], [
+                'course_id' => $course->id,
+                'user_id'   => $user?->id,
+                'name'      => $name,
+                'rating'    => (int) $validated['rating'],
+                'status'    => $status,
+            ], [
+                'authenticated' => (bool) $user,
+            ]);
+
+            return $review;
+        });
 
         SiteContentService::flushCache();
+
+        $message = $status === 'approved'
+            ? 'Thank you! Your review has been posted successfully.'
+            : 'Thank you! Your review has been submitted and is awaiting moderation.';
 
         if ($request->wantsJson()) {
             return response()->json([
                 'success' => true,
-                'message' => 'Thank you! Your review has been posted successfully.',
+                'message' => $message,
                 'review'  => $review,
             ]);
         }
 
         return redirect()->to(route('course-details', $course->slug) . '#reviews')
-            ->with('review_success', 'Thank you! Your review has been posted successfully.');
+            ->with('review_success', $message);
     }
 }

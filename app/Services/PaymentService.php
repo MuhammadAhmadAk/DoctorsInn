@@ -18,7 +18,8 @@ class PaymentService
         protected SafepayService $safepay,
         protected EnrollmentService $enrollments,
         protected CouponService $coupons,
-        protected CommissionService $commissions
+        protected CommissionService $commissions,
+        protected PaymentConfirmationMailer $paymentEmails
     ) {
     }
 
@@ -30,6 +31,12 @@ class PaymentService
      */
     public function startCheckout(User $user, Course $course, array $payer = [], ?string $couponCode = null): array
     {
+        if (! $user->isAccountActive()) {
+            throw ValidationException::withMessages([
+                'account' => 'This student account is no longer active.',
+            ]);
+        }
+
         $originalPaisa = $course->priceInPaisa();
         $normalizedCoupon = $this->coupons->normalizeCode($couponCode);
 
@@ -135,6 +142,8 @@ class PaymentService
     public function refresh(Order $order): string
     {
         if ($order->isPaid()) {
+            $this->paymentEmails->sendForOrder($order);
+
             return Order::STATUS_PAID;
         }
 
@@ -155,43 +164,10 @@ class PaymentService
         $state = $tracker['state'] ?? null;
 
         if ($state === 'TRACKER_ENDED') {
-            if ($tracker['amount'] !== null && (int) $tracker['amount'] !== (int) $order->amount) {
-                $mismatchIsPaid = DB::transaction(function () use ($order, $state, $tracker) {
-                    $locked = Order::query()->lockForUpdate()->find($order->id);
+            $rejection = $this->validatePaidTracker($order, $tracker);
 
-                    if (! $locked) {
-                        return false;
-                    }
-
-                    if ($locked->isPaid()) {
-                        Log::warning('Ignored Safepay amount mismatch for an already paid order', [
-                            'order' => $locked->reference,
-                            'expected' => $locked->amount,
-                            'received' => $tracker['amount'],
-                        ]);
-
-                        return true;
-                    }
-
-                    $locked->update([
-                        'gateway_state' => $state,
-                        'status' => Order::STATUS_FAILED,
-                        'failure_reason' => 'Paid amount did not match the order amount.',
-                    ]);
-                    $this->coupons->release($locked);
-
-                    Log::warning('Safepay amount mismatch', [
-                        'order' => $locked->reference,
-                        'expected' => $locked->amount,
-                        'received' => $tracker['amount'],
-                    ]);
-
-                    return false;
-                });
-
-                $order->refresh();
-
-                return $mismatchIsPaid;
+            if ($rejection !== null) {
+                return $this->rejectPaidTracker($order, $state, $rejection);
             }
 
             $paid = DB::transaction(function () use ($order, $state) {
@@ -211,6 +187,7 @@ class PaymentService
                     return true;
                 }
 
+                $this->paymentEmails->prepare($locked);
                 $locked->status = Order::STATUS_PAID;
                 $locked->paid_at = now();
                 $locked->failure_reason = null;
@@ -219,7 +196,7 @@ class PaymentService
                 $this->coupons->markRedeemed($locked);
                 $this->commissions->createForPaidOrder($locked);
 
-                if ($locked->user && $locked->course) {
+                if ($locked->user && $locked->course && $locked->user->isAccountActive()) {
                     $this->enrollments->enroll($locked->user, $locked->course, 'safepay', $locked);
                 }
 
@@ -227,6 +204,10 @@ class PaymentService
             });
 
             $order->refresh();
+
+            if ($paid) {
+                $this->paymentEmails->sendForOrder($order);
+            }
 
             return $paid;
         }
@@ -281,6 +262,161 @@ class PaymentService
         $order->refresh();
 
         return false;
+    }
+
+    /**
+     * @return array{reason: string, failure_reason: string, expected_amount: ?int, received_amount: mixed, expected_currency: ?string, received_currency: mixed}|null
+     */
+    protected function validatePaidTracker(Order $order, array $tracker): ?array
+    {
+        $expectedAmount = $this->normalizeMinorAmount($order->amount);
+        $receivedAmount = $this->normalizeMinorAmount($tracker['amount'] ?? null);
+        $expectedCurrency = $this->normalizeCurrency($order->currency);
+        $receivedCurrency = $this->normalizeCurrency($tracker['currency'] ?? null);
+
+        $diagnostics = [
+            'expected_amount' => $expectedAmount,
+            'received_amount' => $this->diagnosticValue($tracker['amount'] ?? null),
+            'expected_currency' => $expectedCurrency,
+            'received_currency' => $this->diagnosticValue($tracker['currency'] ?? null),
+        ];
+
+        if ($expectedAmount === null || $expectedAmount <= 0) {
+            return array_merge($diagnostics, [
+                'reason' => 'invalid_order_amount',
+                'failure_reason' => 'Order payment amount was invalid.',
+            ]);
+        }
+
+        if ($receivedAmount === null) {
+            return array_merge($diagnostics, [
+                'reason' => 'missing_or_invalid_amount',
+                'failure_reason' => 'Paid amount was missing or invalid.',
+            ]);
+        }
+
+        if ($receivedAmount !== $expectedAmount) {
+            return array_merge($diagnostics, [
+                'reason' => 'amount_mismatch',
+                'failure_reason' => 'Paid amount did not match the order amount.',
+            ]);
+        }
+
+        if ($expectedCurrency === null) {
+            return array_merge($diagnostics, [
+                'reason' => 'invalid_order_currency',
+                'failure_reason' => 'Order currency was invalid.',
+            ]);
+        }
+
+        if ($receivedCurrency === null) {
+            return array_merge($diagnostics, [
+                'reason' => 'missing_or_invalid_currency',
+                'failure_reason' => 'Paid currency was missing or invalid.',
+            ]);
+        }
+
+        if ($receivedCurrency !== $expectedCurrency) {
+            return array_merge($diagnostics, [
+                'reason' => 'currency_mismatch',
+                'failure_reason' => 'Paid currency did not match the order currency.',
+            ]);
+        }
+
+        return null;
+    }
+
+    /**
+     * @param  array{reason: string, failure_reason: string, expected_amount: ?int, received_amount: mixed, expected_currency: ?string, received_currency: mixed}  $rejection
+     */
+    protected function rejectPaidTracker(Order $order, ?string $state, array $rejection): bool
+    {
+        $rejectedIsPaid = DB::transaction(function () use ($order, $state, $rejection) {
+            $locked = Order::query()->lockForUpdate()->find($order->id);
+
+            if (! $locked) {
+                return false;
+            }
+
+            $context = [
+                'order' => $locked->reference,
+                'reason' => $rejection['reason'],
+                'expected_amount' => $rejection['expected_amount'],
+                'received_amount' => $rejection['received_amount'],
+                'expected_currency' => $rejection['expected_currency'],
+                'received_currency' => $rejection['received_currency'],
+            ];
+
+            if ($locked->isPaid()) {
+                Log::warning('Ignored invalid Safepay tracker for an already paid order', $context);
+
+                return true;
+            }
+
+            $locked->update([
+                'gateway_state' => $state,
+                'status' => Order::STATUS_FAILED,
+                'failure_reason' => $rejection['failure_reason'],
+            ]);
+            $this->coupons->release($locked);
+
+            Log::warning('Safepay tracker rejected', $context);
+
+            return false;
+        });
+
+        $order->refresh();
+
+        return $rejectedIsPaid;
+    }
+
+    protected function normalizeMinorAmount(mixed $value): ?int
+    {
+        if (is_int($value)) {
+            return $value >= 0 ? $value : null;
+        }
+
+        if (! is_string($value)) {
+            return null;
+        }
+
+        $value = trim($value);
+
+        if ($value === '' || ! ctype_digit($value)) {
+            return null;
+        }
+
+        $max = (string) PHP_INT_MAX;
+
+        if (strlen($value) > strlen($max) || (strlen($value) === strlen($max) && strcmp($value, $max) > 0)) {
+            return null;
+        }
+
+        return (int) $value;
+    }
+
+    protected function normalizeCurrency(mixed $value): ?string
+    {
+        if (! is_string($value)) {
+            return null;
+        }
+
+        $currency = strtoupper(trim($value));
+
+        return preg_match('/^[A-Z]{3}$/', $currency) === 1 ? $currency : null;
+    }
+
+    protected function diagnosticValue(mixed $value): mixed
+    {
+        if ($value === null || is_int($value) || is_bool($value) || is_float($value)) {
+            return $value;
+        }
+
+        if (is_string($value)) {
+            return Str::limit($value, 32, '...');
+        }
+
+        return gettype($value);
     }
 
     public function markCancelled(?Order $order): void

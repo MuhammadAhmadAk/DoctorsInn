@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Backend;
 use App\Http\Controllers\Controller;
 use App\Models\Role;
 use App\Models\User;
+use App\Services\AuditLogger;
 use App\Services\PermissionService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -13,8 +14,10 @@ use Illuminate\Validation\Rule;
 
 class AdminStaffController extends Controller
 {
-    public function __construct(protected PermissionService $rbac)
-    {
+    public function __construct(
+        protected PermissionService $rbac,
+        protected AuditLogger $audit
+    ) {
     }
 
     public function index(Request $request)
@@ -136,16 +139,30 @@ class AdminStaffController extends Controller
             return back()->withInput()->with('error', $error);
         }
 
-        User::create([
-            'name' => trim($data['name']),
-            'email' => strtolower(trim($data['email'])),
-            'role' => $roleKey,
-            'password' => Hash::make($data['password']),
-            'permissions' => $grants,
-            'permission_denies' => $denies,
-            'data_scope' => $dataScope,
-            'is_active' => $request->has('is_active') ? $request->boolean('is_active') : true,
-        ]);
+        $created = DB::transaction(function () use ($data, $roleKey, $grants, $denies, $dataScope, $request) {
+            $created = User::create([
+                'name' => trim($data['name']),
+                'email' => strtolower(trim($data['email'])),
+                'role' => $roleKey,
+                'password' => Hash::make($data['password']),
+                'permissions' => $grants,
+                'permission_denies' => $denies,
+                'data_scope' => $dataScope,
+                'is_active' => $request->has('is_active') ? $request->boolean('is_active') : true,
+            ]);
+
+            $this->audit->record('staff.created', $created, [], [
+                'name' => $created->name,
+                'email' => $created->email,
+                'role' => $created->role,
+                'permissions' => array_values((array) ($created->permissions ?? [])),
+                'permission_denies' => array_values((array) ($created->permission_denies ?? [])),
+                'data_scope' => $created->data_scope,
+                'is_active' => (bool) $created->is_active,
+            ]);
+
+            return $created;
+        });
 
         return back()->with('success', $data['name'] . ' can now sign in to the admin studio.');
     }
@@ -220,7 +237,17 @@ class AdminStaffController extends Controller
             return back()->withInput()->with('error', $error);
         }
 
-        $result = DB::transaction(function () use ($staff, $data, $newRoleKey, $grants, $denies, $newDataScope, $isActive) {
+        $before = [
+            'name' => $staff->name,
+            'email' => $staff->email,
+            'role' => $staff->role,
+            'permissions' => array_values((array) ($staff->permissions ?? [])),
+            'permission_denies' => array_values((array) ($staff->permission_denies ?? [])),
+            'data_scope' => $staff->data_scope,
+            'is_active' => (bool) $staff->is_active,
+        ];
+
+        $result = DB::transaction(function () use ($staff, $data, $newRoleKey, $grants, $denies, $newDataScope, $isActive, $before) {
             $lockError = $this->lastAdministratorError($staff, $staff->role, $newRoleKey, $isActive, true);
             if ($lockError !== null) {
                 return $lockError;
@@ -241,6 +268,18 @@ class AdminStaffController extends Controller
             }
 
             $staff->save();
+
+            $this->audit->record('staff.updated', $staff, $before, [
+                'name' => $staff->name,
+                'email' => $staff->email,
+                'role' => $staff->role,
+                'permissions' => array_values((array) ($staff->permissions ?? [])),
+                'permission_denies' => array_values((array) ($staff->permission_denies ?? [])),
+                'data_scope' => $staff->data_scope,
+                'is_active' => (bool) $staff->is_active,
+            ], [
+                'password_changed' => ! empty($data['password']),
+            ]);
 
             return null;
         });
@@ -281,13 +320,53 @@ class AdminStaffController extends Controller
             return back()->with('error', 'Only a Super Admin can remove Super Admin accounts.');
         }
 
-        $result = DB::transaction(function () use ($staff) {
-            $error = $this->lastAdministratorError($staff, $staff->role, '', false, true);
+        $before = [
+            'name' => $staff->name,
+            'email' => $staff->email,
+            'role' => $staff->role,
+            'is_active' => (bool) $staff->is_active,
+        ];
+        $staffId = $staff->id;
+
+        if ($actor && ! $this->rbac->isSuperAdmin($actor)) {
+            $escalationError = $this->antiEscalationError(
+                (string) $staff->role,
+                array_values((array) ($staff->permissions ?? [])),
+                $staff->data_scope,
+                $staff
+            );
+            if ($escalationError !== null) {
+                return back()->with('error', $escalationError);
+            }
+        }
+
+        $result = DB::transaction(function () use ($staff, $staffId, $before) {
+            $lockedTarget = User::query()->lockForUpdate()->find($staffId);
+            if (! $lockedTarget) {
+                return 'Staff account no longer exists.';
+            }
+
+            $error = $this->lastAdministratorError($lockedTarget, $lockedTarget->role, '', false, true);
             if ($error !== null) {
                 return $error;
             }
 
-            $staff->delete();
+            $escalationError = $this->antiEscalationError(
+                (string) $lockedTarget->role,
+                array_values((array) ($lockedTarget->permissions ?? [])),
+                $lockedTarget->data_scope,
+                $lockedTarget
+            );
+            if ($escalationError !== null) {
+                return $escalationError;
+            }
+
+            $lockedTarget->delete();
+
+            $this->audit->record('staff.deleted', ['type' => 'User', 'id' => $staffId], $before, [], [
+                'staff_id' => $staffId,
+                'email' => $before['email'],
+            ]);
 
             return null;
         });
@@ -445,8 +524,7 @@ class AdminStaffController extends Controller
         }
 
         if ($existing) {
-            $existingRolePermissions = $this->rbac->rolePermissions((string) $existing->role);
-            foreach ($existingRolePermissions as $permission) {
+            foreach ($this->rbac->effectivePermissions($existing) as $permission) {
                 if (! in_array($permission, $actorEffective, true)) {
                     return 'You cannot modify an account with broader permissions than your own.';
                 }

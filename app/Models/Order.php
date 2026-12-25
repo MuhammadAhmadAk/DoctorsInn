@@ -73,6 +73,28 @@ class Order extends Model
         return $this->status === self::STATUS_PAID;
     }
 
+    public function statusLabel(): string
+    {
+        return match ($this->status) {
+            self::STATUS_PAID => 'Paid',
+            self::STATUS_PENDING => 'Payment Pending',
+            self::STATUS_FAILED => 'Payment Failed',
+            self::STATUS_CANCELLED => 'Cancelled',
+            default => ucfirst(str_replace('_', ' ', (string) ($this->status ?: 'unknown'))),
+        };
+    }
+
+    public function statusBadgeClass(): string
+    {
+        return match ($this->status) {
+            self::STATUS_PAID => 'badge-status-success',
+            self::STATUS_PENDING => 'badge-status-warning',
+            self::STATUS_FAILED => 'badge-status-danger',
+            self::STATUS_CANCELLED => 'badge-status-light',
+            default => 'badge-status-light',
+        };
+    }
+
     public function amountLabel(): string
     {
         return 'Rs ' . number_format($this->amount / 100, 0);

@@ -42,6 +42,74 @@
         </div>
     </div>
 
+    @php
+        $hasCustomAvatar = is_string($studentData['avatar'] ?? null) && str_starts_with($studentData['avatar'], 'uploads/avatars/');
+    @endphp
+    {{-- Profile Photo Card --}}
+    <div class="std-card p-4 mb-4">
+        <div class="d-flex align-items-start justify-content-between gap-3 flex-wrap mb-3">
+            <div>
+                <h2 class="h6 fw-bold text-dark mb-1">Profile Photo</h2>
+                <p class="text-muted text-xs mb-0">Upload a clear photo (JPEG, PNG or WebP, maximum 2 MB). It appears across your student portal.</p>
+            </div>
+            @if ($hasCustomAvatar)
+                <span class="badge-status badge-status-primary">Custom Photo</span>
+            @else
+                <span class="badge-status badge-status-primary">Default Photo</span>
+            @endif
+        </div>
+
+        @if ($errors->has('avatar'))
+            <div class="alert alert-danger py-2 px-3 mb-3" role="alert" style="font-size: 12px; border-radius: 8px;">
+                {{ $errors->first('avatar') }}
+            </div>
+        @endif
+
+        <div class="d-flex align-items-center gap-4 flex-wrap">
+            <img id="avatarCurrentPreview" src="{{ asset($studentData['avatar']) }}" alt="{{ $studentData['name'] }} profile photo" style="width: 84px; height: 84px; border-radius: 50%; border: 2px solid var(--std-border); object-fit: cover; background: #F8FAFC;">
+            <div class="flex-grow-1" style="min-width: 240px;">
+                <form action="{{ route('student.avatar.update') }}" method="POST" enctype="multipart/form-data" class="d-flex flex-column gap-2">
+                    @csrf
+                    <label for="studentAvatarInput" class="form-label text-xs fw-semibold text-dark mb-0">Choose New Photo</label>
+                    <input id="studentAvatarInput" type="file" name="avatar" accept="image/jpeg,image/png,image/webp" class="form-control form-control-sm" required style="font-size: 12.5px; border-radius: 8px;">
+                    <div class="d-flex align-items-center gap-2 flex-wrap">
+                        <button type="submit" class="btn btn-sm btn-primary px-3 py-2 fw-semibold text-xs" style="border-radius: 8px;">
+                            {{ $hasCustomAvatar ? 'Replace Photo' : 'Upload Photo' }}
+                        </button>
+                        <span class="text-muted" style="font-size: 11px;">Your previous photo is removed safely after the new one is saved.</span>
+                    </div>
+                </form>
+
+                @if ($hasCustomAvatar)
+                    <form action="{{ route('student.avatar.destroy') }}" method="POST" class="mt-2" onsubmit="return confirm('Remove your profile photo and return to the default avatar?')">
+                        @csrf
+                        @method('DELETE')
+                        <button type="submit" class="btn btn-sm btn-outline-danger px-3 py-2 fw-semibold text-xs" style="border-radius: 8px;">
+                            Remove Photo
+                        </button>
+                    </form>
+                @endif
+            </div>
+        </div>
+    </div>
+
+    <script>
+        (function () {
+            const input = document.getElementById('studentAvatarInput');
+            const preview = document.getElementById('avatarCurrentPreview');
+            if (!input || !preview) return;
+            input.addEventListener('change', function () {
+                const file = this.files && this.files[0];
+                if (!file || !file.type.startsWith('image/')) return;
+                const reader = new FileReader();
+                reader.onload = function (e) {
+                    preview.src = e.target.result;
+                };
+                reader.readAsDataURL(file);
+            });
+        })();
+    </script>
+
     <div class="row gy-4">
 
         {{-- Left Column: Personal Information Form --}}
@@ -155,6 +223,21 @@
             </div>
         </div>
 
+    </div>
+
+    {{-- Danger Zone: Student-Controlled Account Closure --}}
+    <div class="std-card p-4 mt-4" style="border: 1px solid #FECACA;">
+        <div class="d-flex align-items-center justify-content-between gap-3 flex-wrap">
+            <div class="pe-lg-4">
+                <h3 class="h6 fw-bold text-danger mb-1">Danger Zone</h3>
+                <p class="text-muted text-xs mb-0">
+                    Deleting your student account closes your login, revokes course access, removes your learning history, and anonymizes your profile. Completed payment and sales records are retained for academy accounting.
+                </p>
+            </div>
+            <a href="{{ route('student.account.confirm') }}" class="btn btn-sm btn-outline-danger fw-semibold px-3 py-2 text-xs flex-shrink-0" style="border-radius: 6px;">
+                Review Account Deletion
+            </a>
+        </div>
     </div>
 
 @endsection

@@ -5,15 +5,19 @@ namespace App\Http\Controllers\Backend;
 use App\Http\Controllers\Controller;
 use App\Models\Role;
 use App\Models\User;
+use App\Services\AuditLogger;
 use App\Services\PermissionService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
 class AdminRoleController extends Controller
 {
-    public function __construct(protected PermissionService $rbac)
-    {
+    public function __construct(
+        protected PermissionService $rbac,
+        protected AuditLogger $audit
+    ) {
     }
 
     public function index()
@@ -93,15 +97,21 @@ class AdminRoleController extends Controller
             return back()->withInput()->with('error', $error);
         }
 
-        Role::create([
-            'key' => $key,
-            'name' => trim($data['name']),
-            'description' => trim((string) ($data['description'] ?? '')) ?: null,
-            'permissions' => $permissions,
-            'data_scope' => $dataScope,
-            'is_system' => false,
-            'is_active' => $request->has('is_active') ? $request->boolean('is_active') : true,
-        ]);
+        $created = DB::transaction(function () use ($key, $data, $permissions, $dataScope, $request) {
+            $created = Role::create([
+                'key' => $key,
+                'name' => trim($data['name']),
+                'description' => trim((string) ($data['description'] ?? '')) ?: null,
+                'permissions' => $permissions,
+                'data_scope' => $dataScope,
+                'is_system' => false,
+                'is_active' => $request->has('is_active') ? $request->boolean('is_active') : true,
+            ]);
+
+            $this->audit->record('role.created', $created, [], $this->roleSnapshot($created));
+
+            return $created;
+        });
 
         $this->rbac->flushCache();
 
@@ -135,14 +145,19 @@ class AdminRoleController extends Controller
             return back()->withInput()->with('error', $error);
         }
 
-        $role->fill([
-            'name' => trim($data['name']),
-            'description' => trim((string) ($data['description'] ?? '')) ?: null,
-            'permissions' => $permissions,
-            'data_scope' => $dataScope,
-            'is_active' => $isActive,
-        ]);
-        $role->save();
+        $before = $this->roleSnapshot($role);
+        DB::transaction(function () use ($role, $data, $permissions, $dataScope, $isActive, $before) {
+            $role->fill([
+                'name' => trim($data['name']),
+                'description' => trim((string) ($data['description'] ?? '')) ?: null,
+                'permissions' => $permissions,
+                'data_scope' => $dataScope,
+                'is_active' => $isActive,
+            ]);
+            $role->save();
+
+            $this->audit->record('role.updated', $role, $before, $this->roleSnapshot($role));
+        });
 
         $this->rbac->flushCache();
 
@@ -173,15 +188,23 @@ class AdminRoleController extends Controller
             return back()->with('error', 'That role key is reserved for a system role.');
         }
 
-        Role::create([
-            'key' => $key,
-            'name' => $name,
-            'description' => trim((string) ($role->description ?? '')) ?: ('Copy of ' . $role->name),
-            'permissions' => $permissions,
-            'data_scope' => $dataScope,
-            'is_system' => false,
-            'is_active' => true,
-        ]);
+        $created = DB::transaction(function () use ($key, $name, $role, $permissions, $dataScope) {
+            $created = Role::create([
+                'key' => $key,
+                'name' => $name,
+                'description' => trim((string) ($role->description ?? '')) ?: ('Copy of ' . $role->name),
+                'permissions' => $permissions,
+                'data_scope' => $dataScope,
+                'is_system' => false,
+                'is_active' => true,
+            ]);
+
+            $this->audit->record('role.created', $created, [], $this->roleSnapshot($created), [
+                'duplicated_from' => $role->key,
+            ]);
+
+            return $created;
+        });
 
         $this->rbac->flushCache();
 
@@ -206,8 +229,12 @@ class AdminRoleController extends Controller
             return back()->with('error', $error);
         }
 
-        $role->is_active = ! $role->is_active;
-        $role->save();
+        $before = $this->roleSnapshot($role);
+        DB::transaction(function () use ($role, $before) {
+            $role->is_active = ! $role->is_active;
+            $role->save();
+            $this->audit->record($role->is_active ? 'role.activated' : 'role.deactivated', $role, $before, $this->roleSnapshot($role));
+        });
         $this->rbac->flushCache();
 
         return back()->with('success', 'Role "' . $role->name . '" ' . ($role->is_active ? 'activated' : 'deactivated') . '.');
@@ -232,6 +259,7 @@ class AdminRoleController extends Controller
         }
 
         $assigned = User::query()->where('role', $role->key)->count();
+        $reassignKey = null;
 
         if ($assigned > 0) {
             $data = $request->validate([
@@ -263,17 +291,56 @@ class AdminRoleController extends Controller
             )) {
                 return back()->with('error', $error);
             }
-
-            User::query()->where('role', $role->key)->update(['role' => $reassignKey]);
         }
 
         $name = $role->name;
-        $role->delete();
+        $before = $this->roleSnapshot($role);
+        $roleId = $role->id;
+        DB::transaction(function () use ($role, $roleId, $before, $assigned, $reassignKey) {
+            if ($assigned > 0 && $reassignKey !== null) {
+                $affectedIds = User::query()
+                    ->where('role', $role->key)
+                    ->lockForUpdate()
+                    ->pluck('id')
+                    ->all();
+
+                User::query()->whereIn('id', $affectedIds)->update(['role' => $reassignKey]);
+
+                $this->audit->record('role.users_reassigned', ['type' => 'Role', 'id' => $roleId], [
+                    'role' => $role->key,
+                    'user_ids' => $affectedIds,
+                ], [
+                    'role' => $reassignKey,
+                    'user_ids' => $affectedIds,
+                ], [
+                    'replacement_role' => $reassignKey,
+                    'reassigned_count' => count($affectedIds),
+                ]);
+            }
+
+            $role->delete();
+            $this->audit->record('role.deleted', ['type' => 'Role', 'id' => $roleId], $before, [], [
+                'reassigned_staff' => $assigned,
+                'replacement_role' => $assigned > 0 ? $reassignKey : null,
+            ]);
+        });
         $this->rbac->flushCache();
 
         return back()->with('success', $assigned > 0
             ? "Role \"{$name}\" deleted. {$assigned} staff member(s) moved to the replacement role."
             : "Role \"{$name}\" deleted.");
+    }
+
+    protected function roleSnapshot(Role $role): array
+    {
+        return [
+            'key' => $role->key,
+            'name' => $role->name,
+            'description' => $role->description,
+            'permissions' => array_values((array) ($role->permissions ?? [])),
+            'data_scope' => $role->data_scope,
+            'is_active' => (bool) $role->is_active,
+        ];
     }
 
     /**

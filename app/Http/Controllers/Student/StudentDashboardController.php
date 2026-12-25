@@ -7,6 +7,7 @@ use App\Models\Course;
 use App\Models\LectureProgress;
 use App\Models\LectureVideo;
 use App\Models\User;
+use App\Services\CertificateService;
 use App\Services\SiteContentService;
 use App\Services\StudentMetricsService;
 use Illuminate\Http\Request;
@@ -16,8 +17,10 @@ use Illuminate\Support\Facades\Schema;
 
 class StudentDashboardController extends Controller
 {
-    public function __construct(protected StudentMetricsService $metrics)
-    {
+    public function __construct(
+        protected StudentMetricsService $metrics,
+        protected CertificateService $certificates
+    ) {
     }
 
     /**
@@ -107,10 +110,71 @@ class StudentDashboardController extends Controller
             return redirect()->route('login');
         }
 
-        $courses = $this->enrolledCourses(Auth::user());
+        $user = Auth::user();
+        $courses = $this->enrolledCourses($user);
+        $expiredCourses = $this->expiredCourses($user);
         $courseProgress = $this->progressForCourses($courses, (int) $studentData['id']);
+        $activeExpiries = $user->enrollments()
+            ->active()
+            ->whereNotNull('expires_at')
+            ->get(['course_id', 'expires_at'])
+            ->mapWithKeys(fn ($enrollment) => [(int) $enrollment->course_id => $enrollment->expires_at]);
 
-        return view('student.courses', compact('studentData', 'courses', 'courseProgress'));
+        $issuedCertificates = Schema::hasTable('certificates')
+            ? $user->certificates()->with('course')->get()->keyBy('course_id')
+            : collect();
+        $certificateEligibility = [];
+        $courseIds = array_values(array_filter(array_map(fn ($course) => (int) ($course['id'] ?? 0), $courses)));
+        if ($courseIds !== [] && Schema::hasTable('certificates')) {
+            $courseModels = Course::query()->whereIn('id', $courseIds)->get()->keyBy('id');
+            foreach ($courseModels as $courseModel) {
+                $certificateEligibility[(int) $courseModel->id] = $this->certificates->eligibility($user, $courseModel);
+            }
+        }
+
+        return view('student.courses', compact(
+            'studentData',
+            'courses',
+            'courseProgress',
+            'expiredCourses',
+            'activeExpiries',
+            'issuedCertificates',
+            'certificateEligibility'
+        ));
+    }
+
+    /**
+     * Expired or stale-expired enrollments are listed for clarity but never
+     * grant classroom access.
+     */
+    protected function expiredCourses(?User $user): array
+    {
+        if (! $user) {
+            return [];
+        }
+
+        $items = [];
+
+        $enrollments = $user->enrollments()
+            ->expired()
+            ->with('course')
+            ->orderByDesc('expires_at')
+            ->get();
+
+        foreach ($enrollments as $enrollment) {
+            $course = $enrollment->course;
+            if (! $course) {
+                continue;
+            }
+
+            $items[$course->slug] = [
+                'enrollment' => $enrollment,
+                'course' => $course,
+                'expires_at' => $enrollment->expires_at,
+            ];
+        }
+
+        return $items;
     }
 
     /**
@@ -133,6 +197,16 @@ class StudentDashboardController extends Controller
         }
 
         if (! isset($courses[$slug])) {
+            $expired = $user->enrollments()
+                ->expired()
+                ->whereHas('course', fn ($query) => $query->where('slug', $slug))
+                ->exists();
+
+            if ($expired) {
+                return redirect()->route('checkout', ['course' => $slug])
+                    ->with('warning', 'Your access to this course has expired. Enroll again to unlock its lectures.');
+            }
+
             $exists = Course::query()->where('slug', $slug)->where('is_active', true)->exists();
 
             return $exists
@@ -242,12 +316,19 @@ class StudentDashboardController extends Controller
                     continue;
                 }
 
-                $total = LectureVideo::query()->where('course_id', $courseId)->count();
-                $completed = LectureProgress::query()
-                    ->where('user_id', $userId)
+                $total = LectureVideo::query()
                     ->where('course_id', $courseId)
-                    ->where('completed', true)
+                    ->ready()
                     ->count();
+                $completed = $total > 0
+                    ? LectureProgress::query()
+                        ->where('user_id', $userId)
+                        ->where('completed', true)
+                        ->whereHas('lecture', function ($query) use ($courseId) {
+                            $query->where('course_id', $courseId)->ready();
+                        })
+                        ->count()
+                    : 0;
 
                 $progress[$slug] = [
                     'percent' => $total > 0 ? (int) round(($completed / $total) * 100) : 0,
@@ -306,6 +387,11 @@ class StudentDashboardController extends Controller
             return redirect()->route('login');
         }
 
+        if (! Auth::user()->hasLearningAccess()) {
+            return redirect()->route('student.courses')
+                ->with('warning', 'Your course access has expired. Renew access to a course to use the Mock Test Center.');
+        }
+
         $tests = SiteContentService::getAllTests();
         $categories = config('tests.categories', []);
         $stats = $this->metrics->stats($studentData['id']);
@@ -322,6 +408,11 @@ class StudentDashboardController extends Controller
         $studentData = $this->getStudentData();
         if (!$studentData) {
             return redirect()->route('login');
+        }
+
+        if (! Auth::user()->hasLearningAccess()) {
+            return redirect()->route('student.courses')
+                ->with('warning', 'Your course access has expired. Renew access to a course to use the E-Library.');
         }
 
         $resources = SiteContentService::getAllResources();

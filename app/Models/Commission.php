@@ -5,7 +5,6 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
-use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class Commission extends Model
 {
@@ -13,22 +12,19 @@ class Commission extends Model
     public const STATUS_APPROVED = 'approved';
     public const STATUS_REJECTED = 'rejected';
     public const STATUS_PAID = 'paid';
-    public const STATUS_REVERSED = 'reversed';
 
     public const STATUSES = [
         self::STATUS_PENDING,
         self::STATUS_APPROVED,
         self::STATUS_REJECTED,
         self::STATUS_PAID,
-        self::STATUS_REVERSED,
     ];
 
     protected $fillable = [
         'sales_agent_id', 'coupon_id', 'order_id', 'user_id', 'payment_reference',
-        'commission_rate', 'basis_amount', 'commission_amount', 'status', 'reversed_from_status',
+        'commission_rate', 'basis_amount', 'commission_amount', 'status',
         'reviewed_by', 'reviewed_at', 'rejection_reason',
         'payout_id', 'paid_at',
-        'reversed_by', 'reversed_at', 'reversal_reason',
     ];
 
     protected $casts = [
@@ -37,7 +33,6 @@ class Commission extends Model
         'commission_amount' => 'integer',
         'reviewed_at' => 'datetime',
         'paid_at' => 'datetime',
-        'reversed_at' => 'datetime',
     ];
 
     public function salesAgent(): BelongsTo
@@ -68,11 +63,6 @@ class Commission extends Model
     public function payout(): BelongsTo
     {
         return $this->belongsTo(SalesPayout::class, 'payout_id');
-    }
-
-    public function adjustment(): HasOne
-    {
-        return $this->hasOne(CommissionAdjustment::class, 'commission_id');
     }
 
     public function scopeStatus(Builder $query, string $status): Builder

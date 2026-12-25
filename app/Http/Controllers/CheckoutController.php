@@ -282,6 +282,8 @@ class CheckoutController extends Controller
             'lessons' => $course->lessons,
             'amount' => $amount,
             'paid' => $paid,
+            'reference' => $order?->reference,
+            'receipt_url' => $order ? route('student.receipt', ['reference' => $order->reference]) : null,
         ];
     }
 

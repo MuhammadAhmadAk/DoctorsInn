@@ -74,6 +74,7 @@
                     <div class="text-muted text-xs" style="font-size: 11.5px;">{{ $studentEmail }}</div>
                 </li>
                 <li><a class="dropdown-item py-2 px-3 fw-semibold text-secondary" style="font-size: 13px;" href="{{ route('student.dashboard') }}"><img src="{{ asset('student/img/icons/home.png') }}" class="pill-ic me-2" alt="" width="15" height="15"> Study Hub</a></li>
+                <li><a class="dropdown-item py-2 px-3 fw-semibold text-secondary" style="font-size: 13px;" href="{{ route('student.orders') }}"><img src="{{ asset('student/img/icons/document.png') }}" class="pill-ic me-2" alt="" width="15" height="15"> My Orders</a></li>
                 <li><a class="dropdown-item py-2 px-3 fw-semibold text-secondary" style="font-size: 13px;" href="{{ route('student.settings') }}"><img src="{{ asset('student/img/icons/profile.png') }}" class="pill-ic me-2" alt="" width="15" height="15"> Profile &amp; Settings</a></li>
                 <li><a class="dropdown-item py-2 px-3 fw-semibold text-secondary" style="font-size: 13px;" href="{{ route('home') }}"><img src="{{ asset('student/img/icons/globe.png') }}" class="pill-ic me-2" alt="" width="15" height="15"> Main Website</a></li>
                 <li><hr class="dropdown-divider my-1"></li>

@@ -336,6 +336,15 @@ class PermissionService
         return $user->role === 'super_admin';
     }
 
+    /**
+     * Administrative roles share the platform-wide staff bypass. Ordinary
+     * staff, instructors and custom roles never receive it.
+     */
+    public function isAdminRole(?string $roleKey): bool
+    {
+        return in_array($roleKey, ['admin', 'super_admin'], true);
+    }
+
     public function isActiveStaff(User $user): bool
     {
         return $user->is_active !== false && $this->isActiveStaffRole($user->role);

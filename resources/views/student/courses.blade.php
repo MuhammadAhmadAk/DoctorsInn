@@ -74,6 +74,10 @@
                 $progressPercent = $stats['percent'];
                 $totalLessons = $stats['total'];
                 $completedLessons = $stats['completed'];
+                $courseExpiry = $activeExpiries[(int) ($course['id'] ?? 0)] ?? null;
+                $courseId = (int) ($course['id'] ?? 0);
+                $issuedCertificate = $issuedCertificates->get($courseId);
+                $eligibility = $certificateEligibility[$courseId] ?? null;
             @endphp
             <div class="col-md-6 col-xl-4">
                 <div class="course-portal-card">
@@ -102,6 +106,12 @@
                             <span class="text-muted" style="font-size: 12px;">{{ $course['instructor_info']['name'] ?? $course['instructor'] ?? 'DoctorsInn Faculty' }}</span>
                         </div>
 
+                        @if ($courseExpiry)
+                            <div class="text-muted mb-2" style="font-size: 11.5px;">
+                                Access valid until {{ $courseExpiry->format('d M Y, h:i A') }}
+                            </div>
+                        @endif
+
                         {{-- Progress Bar --}}
                         <div class="mt-auto">
                             <div class="d-flex align-items-center justify-content-between text-xs mb-1">
@@ -111,6 +121,29 @@
                             <div class="std-progress-track mb-3">
                                 <div class="std-progress-fill" style="width: {{ $progressPercent }}%;"></div>
                             </div>
+
+                            @if ($issuedCertificate && $issuedCertificate->isValid())
+                                <div class="mb-3">
+                                    <a href="{{ route('student.certificates.show', $issuedCertificate) }}" class="btn btn-sm btn-outline-success w-100 py-2 fw-semibold" style="border-radius: 6px;">
+                                        View Certificate
+                                    </a>
+                                </div>
+                            @elseif ($issuedCertificate && $issuedCertificate->isRevoked())
+                                <div class="mb-3 text-muted" style="font-size: 11.5px;">
+                                    Certificate revoked{{ $issuedCertificate->revoked_reason ? ': ' . $issuedCertificate->revoked_reason : '' }}
+                                </div>
+                            @elseif ($eligibility && ($eligibility['reason'] ?? '') === 'eligible')
+                                <form method="POST" action="{{ route('student.certificates.issue', $courseId) }}" class="mb-3">
+                                    @csrf
+                                    <button type="submit" class="btn btn-sm btn-success w-100 py-2 fw-semibold" style="border-radius: 6px;">
+                                        Claim Completion Certificate
+                                    </button>
+                                </form>
+                            @elseif ($eligibility && $totalLessons > 0 && ($eligibility['reason'] ?? '') === 'incomplete')
+                                <div class="mb-3 text-muted" style="font-size: 11.5px;">
+                                    Complete all lectures to unlock your certificate.
+                                </div>
+                            @endif
 
                             {{-- Enter Classroom CTA --}}
                             <div class="d-flex align-items-center gap-2">
@@ -129,8 +162,13 @@
         @empty
             <div class="col-12">
                 <div class="std-card text-center py-5">
-                    <h4 class="fw-bold text-dark">No Enrolled Courses Yet</h4>
-                    <p class="text-muted text-sm mb-4">Enroll in a course to start your preparation. All lectures unlock instantly after payment.</p>
+                    @if ($expiredCourses !== [])
+                        <h4 class="fw-bold text-dark">No Active Courses</h4>
+                        <p class="text-muted text-sm mb-4">Your previous course access has expired. Enroll again to continue learning.</p>
+                    @else
+                        <h4 class="fw-bold text-dark">No Enrolled Courses Yet</h4>
+                        <p class="text-muted text-sm mb-4">Enroll in a course to start your preparation. All lectures unlock instantly after payment.</p>
+                    @endif
                     <a href="{{ route('course') }}" class="btn btn-sm btn-primary px-4 py-2 fw-semibold" style="border-radius: 6px;">
                         Browse Courses <img src="{{ asset('student/img/icons/arrow-right-w.png') }}" class="btn-ic ms-1" alt="" width="13" height="13">
                     </a>
@@ -138,6 +176,59 @@
             </div>
         @endforelse
     </div>
+
+    @if ($expiredCourses !== [])
+        <div class="mb-4">
+            <div class="mb-3">
+                <h2 class="h6 fw-bold text-dark mb-1">Expired Courses</h2>
+                <p class="text-muted text-xs mb-0">Classroom access is disabled for these enrollments. Enroll again to restore access.</p>
+            </div>
+            <div class="row gy-4">
+                @foreach ($expiredCourses as $slug => $item)
+                    @php
+                        $expiredCourse = $item['course'];
+                        $expiredAt = $item['expires_at'];
+                        $expiredCertificate = $issuedCertificates->get((int) $expiredCourse->id);
+                    @endphp
+                    <div class="col-md-6 col-xl-4">
+                        <div class="course-portal-card">
+                            <div class="course-thumb-box">
+                                <img src="{{ asset($expiredCourse->image ?: 'frontend/img/course/course1-1.jpg') }}" alt="{{ $expiredCourse->title }}">
+                                <span class="course-badge-pill" style="background: rgba(180, 83, 9, 0.92);">Expired</span>
+                            </div>
+                            <div class="course-card-body">
+                                <div class="d-flex align-items-center justify-content-between text-xs text-muted mb-2">
+                                    <span>{{ $expiredCourse->category_name ?: 'Medical Entry' }}</span>
+                                    <span>{{ $expiredCourse->duration ?: '—' }}</span>
+                                </div>
+                                <h2 class="fw-bold text-dark mb-2" style="font-size: 15px; line-height: 1.4; min-height: 42px;">
+                                    {{ $expiredCourse->title }}
+                                </h2>
+                                <div class="text-muted mb-3" style="font-size: 11.5px;">
+                                    Expired on {{ $expiredAt?->format('d M Y, h:i A') ?? '—' }}
+                                </div>
+                                @if ($expiredCertificate && $expiredCertificate->isValid())
+                                    <div class="mb-3">
+                                        <a href="{{ route('student.certificates.show', $expiredCertificate) }}" class="btn btn-sm btn-outline-success w-100 py-2 fw-semibold" style="border-radius: 6px;">
+                                            View Certificate
+                                        </a>
+                                    </div>
+                                @endif
+                                <div class="mt-auto d-flex align-items-center gap-2">
+                                    <button type="button" class="btn btn-sm btn-light border w-100 py-2 fw-semibold text-muted" disabled style="border-radius: 6px;">
+                                        Access Expired
+                                    </button>
+                                    <a href="{{ route('course-details', $slug) }}" target="_blank" class="btn btn-sm btn-light border py-2 px-3 text-muted" title="View Outline" style="border-radius: 6px;">
+                                        <img src="{{ asset('student/img/icons/info.png') }}" class="btn-ic" alt="" width="15" height="15">
+                                    </a>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                @endforeach
+            </div>
+        </div>
+    @endif
 
     {{-- Academic Advisory Banner (Clean, Minimal) --}}
     <div class="std-card p-4">

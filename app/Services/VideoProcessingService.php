@@ -24,6 +24,73 @@ class VideoProcessingService
     }
 
     /**
+     * Containers browsers can play directly only when their metadata is also
+     * verified locally; everything else needs the FFmpeg HLS pipeline.
+     *
+     * @return array<int, string>
+     */
+    public function directPlaybackExtensions(): array
+    {
+        return ['mp4', 'm4v', 'webm'];
+    }
+
+    public function isDirectPlaybackExtension(?string $extension): bool
+    {
+        return in_array(strtolower(ltrim((string) $extension, '.')), $this->directPlaybackExtensions(), true);
+    }
+
+    public function isDirectPlaybackPath(?string $path): bool
+    {
+        return $this->isDirectPlaybackExtension(pathinfo((string) $path, PATHINFO_EXTENSION));
+    }
+
+    /**
+     * @return array{allowed: bool, mime: ?string, error: ?string}
+     */
+    public function directPlaybackSupport(?string $absolutePath, string $extension): array
+    {
+        $extension = strtolower(ltrim($extension, '.'));
+        $rejected = static fn (string $error): array => [
+            'allowed' => false,
+            'mime' => null,
+            'error' => $error,
+        ];
+
+        if (! $this->isDirectPlaybackExtension($extension)) {
+            return $rejected(
+                'This video format requires FFmpeg / FFprobe for browser playback. Install FFmpeg and retry processing.'
+            );
+        }
+
+        if (! $absolutePath || ! is_file($absolutePath) || ! is_readable($absolutePath)) {
+            return $rejected('The uploaded video file could not be verified.');
+        }
+
+        $size = @filesize($absolutePath);
+        if (! $size || $size < 16) {
+            return $rejected('The uploaded video file is empty or has invalid metadata.');
+        }
+
+        try {
+            if (in_array($extension, ['mp4', 'm4v'], true)) {
+                return $this->hasBrowserCompatibleMp4Metadata($absolutePath, $size)
+                    ? ['allowed' => true, 'mime' => 'video/mp4', 'error' => null]
+                    : $rejected(
+                        'This video does not contain verifiable browser-compatible MP4 (H.264) metadata. Install FFmpeg and retry processing.'
+                    );
+            }
+
+            return $this->hasBrowserCompatibleWebmMetadata($absolutePath, $size)
+                ? ['allowed' => true, 'mime' => 'video/webm', 'error' => null]
+                : $rejected(
+                    'This video does not contain verifiable browser-compatible WebM (VP8/VP9/AV1) metadata. Install FFmpeg and retry processing.'
+                );
+        } catch (\Throwable $e) {
+            return $rejected('The uploaded video file metadata could not be verified. Install FFmpeg and retry processing.');
+        }
+    }
+
+    /**
      * Transcode an uploaded lecture into an adaptive HLS ladder.
      *
      * @param  callable(int):void|null  $onProgress  Receives 0-100.
@@ -124,6 +191,160 @@ class VideoProcessingService
         ])->save();
 
         $this->report($onProgress, 100);
+    }
+
+    protected function hasBrowserCompatibleMp4Metadata(string $path, int $size): bool
+    {
+        $handle = @fopen($path, 'rb');
+        if (! $handle) {
+            return false;
+        }
+
+        try {
+            $offset = 0;
+            $boxes = 0;
+            $hasFtyp = false;
+            $hasMoov = false;
+            $hasMediaData = false;
+            $moovOffset = null;
+            $moovPayloadSize = 0;
+            $allowedBrands = [
+                'isom', 'iso2', 'iso3', 'iso4', 'iso5', 'iso6',
+                'mp41', 'mp42', 'avc1', 'M4V ', 'm4v ', 'dash', 'msnv', 'MSNV',
+            ];
+
+            while ($offset + 8 <= $size && $boxes < 10000) {
+                if (fseek($handle, $offset) !== 0) {
+                    return false;
+                }
+
+                $header = fread($handle, 8);
+                if ($header === false || strlen($header) < 8) {
+                    return false;
+                }
+
+                $headerSize = 8;
+                $boxSize = unpack('N', substr($header, 0, 4))[1];
+                $type = substr($header, 4, 4);
+
+                if ($boxSize === 1) {
+                    $large = fread($handle, 8);
+                    if ($large === false || strlen($large) < 8) {
+                        return false;
+                    }
+                    $parts = unpack('Nhigh/Nlow', $large);
+                    $boxSize = ((int) $parts['high'] * 4294967296) + (int) $parts['low'];
+                    $headerSize = 16;
+                } elseif ($boxSize === 0) {
+                    $boxSize = $size - $offset;
+                }
+
+                if ($boxSize < $headerSize || $offset + $boxSize > $size) {
+                    return false;
+                }
+
+                if ($boxes === 0) {
+                    if ($type !== 'ftyp') {
+                        return false;
+                    }
+
+                    $payloadSize = min($boxSize - $headerSize, 64);
+                    $payload = $payloadSize >= 8 ? fread($handle, $payloadSize) : false;
+                    if ($payload === false || strlen($payload) < 8) {
+                        return false;
+                    }
+
+                    $majorBrand = substr($payload, 0, 4);
+                    if ($majorBrand === 'qt  ') {
+                        return false;
+                    }
+
+                    $brands = [$majorBrand];
+                    for ($i = 8; $i + 4 <= strlen($payload); $i += 4) {
+                        $brands[] = substr($payload, $i, 4);
+                    }
+
+                    if (array_intersect($brands, $allowedBrands) === []) {
+                        return false;
+                    }
+
+                    $hasFtyp = true;
+                } elseif ($type === 'moov') {
+                    $hasMoov = true;
+                    $moovOffset = $offset + $headerSize;
+                    $moovPayloadSize = $boxSize - $headerSize;
+                } elseif ($type === 'mdat' || $type === 'moof') {
+                    $hasMediaData = true;
+                }
+
+                $offset += $boxSize;
+                $boxes++;
+            }
+
+            if (! $hasFtyp || ! $hasMoov || ! $hasMediaData || $moovOffset === null) {
+                return false;
+            }
+
+            return $this->rangeContainsAny($handle, $moovOffset, $moovPayloadSize, ['avc1', 'avc3']);
+        } finally {
+            fclose($handle);
+        }
+    }
+
+    protected function hasBrowserCompatibleWebmMetadata(string $path, int $size): bool
+    {
+        $handle = @fopen($path, 'rb');
+        if (! $handle) {
+            return false;
+        }
+
+        try {
+            $head = fread($handle, min($size, 4096));
+            if ($head === false || substr($head, 0, 4) !== "\x1A\x45\xDF\xA3") {
+                return false;
+            }
+
+            if (preg_match('/\x42\x82.{1,8}webm/s', $head) !== 1) {
+                return false;
+            }
+
+            return $this->rangeContainsAny($handle, 0, $size, ['V_VP8', 'V_VP9', 'V_AV1']);
+        } finally {
+            fclose($handle);
+        }
+    }
+
+    /**
+     * @param  resource  $handle
+     * @param  array<int, string>  $needles
+     */
+    protected function rangeContainsAny($handle, int $offset, int $length, array $needles): bool
+    {
+        $remaining = min($length, 32 * 1024 * 1024);
+        if ($remaining <= 0 || fseek($handle, $offset) !== 0) {
+            return false;
+        }
+
+        $carry = '';
+        $chunkSize = 1024 * 1024;
+        while ($remaining > 0) {
+            $chunk = fread($handle, min($chunkSize, $remaining));
+            if ($chunk === false || $chunk === '') {
+                break;
+            }
+
+            $buffer = $carry . $chunk;
+            foreach ($needles as $needle) {
+                if (strpos($buffer, $needle) !== false) {
+                    return true;
+                }
+            }
+
+            $carry = substr($buffer, -16);
+            $remaining -= strlen($chunk);
+        }
+
+        return false;
     }
 
     /**

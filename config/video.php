@@ -57,6 +57,17 @@ return [
 
     'playback_url_ttl_minutes' => (int) env('LECTURE_PLAYBACK_TTL_MINUTES', 180),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Lecture Subtitles
+    |--------------------------------------------------------------------------
+    | WebVTT/SRT tracks are validated, normalised to WebVTT and stored on the
+    | private lecture disk. Only dedicated subtitle files are ever cleaned up.
+    */
+
+    'subtitle_max_kb' => (int) env('LECTURE_SUBTITLE_MAX_KB', 512),
+    'subtitle_max_cues' => (int) env('LECTURE_SUBTITLE_MAX_CUES', 5000),
+
     'process_timeout_seconds' => (int) env('LECTURE_PROCESS_TIMEOUT', 14400),
 
     /*

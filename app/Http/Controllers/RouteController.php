@@ -3,14 +3,17 @@
 namespace App\Http\Controllers;
 
 use App\Mail\ContactInquiryMail;
+use App\Models\BlogSlugRedirect;
 use App\Models\ElibraryResource;
 use App\Models\MockTest;
 use App\Models\Notification;
 use App\Models\TestAttempt;
 use App\Services\SiteContentService;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 
 class RouteController extends Controller
@@ -163,6 +166,8 @@ class RouteController extends Controller
         } elseif (! auth()->check()) {
             return redirect()->route('login', ['redirect' => route('e-library.download', $slug)])
                 ->with('warning', 'Please log in to your student account to download this resource.');
+        } elseif (! auth()->user()->hasLearningAccess()) {
+            abort(403, 'Your course access has expired. Renew access to a course to download library resources.');
         }
 
         $resource = ElibraryResource::query()
@@ -198,10 +203,18 @@ class RouteController extends Controller
     }
 
     /**
-     * Resolve an e-library file path inside public/ and reject anything else.
+     * Resolve an e-library file from private storage first, then legacy public storage.
      */
     protected function resolveResourcePath(string $filePath, string $slug): ?string
     {
+        if (str_starts_with($filePath, 'learning:')) {
+            $relative = substr($filePath, strlen('learning:'));
+            $private = $this->resolveLearningFile($relative, 'elibrary');
+            if ($private) {
+                return $private;
+            }
+        }
+
         $publicRoot = realpath(public_path());
         if (! $publicRoot) {
             return null;
@@ -209,26 +222,109 @@ class RouteController extends Controller
 
         $candidates = [];
 
-        if ($filePath !== '') {
+        if ($filePath !== '' && ! str_starts_with($filePath, 'learning:')) {
             $candidates[] = preg_match('#^([A-Za-z]:|/)#', $filePath) ? $filePath : public_path($filePath);
         }
 
         // Legacy storage location used before the admin upload field existed.
         $candidates[] = public_path('uploads/elibrary/' . $slug . '.pdf');
-        $candidates[] = public_path('uploads/elibrary/' . $filePath);
+        if ($filePath !== '' && ! str_starts_with($filePath, 'learning:')) {
+            $candidates[] = public_path('uploads/elibrary/' . basename(str_replace('\\', '/', $filePath)));
+        }
 
         foreach ($candidates as $candidate) {
-            if ($candidate === '' || ! is_file($candidate)) {
-                continue;
-            }
-
-            $real = realpath($candidate);
-            if ($real && str_starts_with(str_replace('\\', '/', $real), str_replace('\\', '/', $publicRoot))) {
+            $real = $this->realWithinRoot($candidate, $publicRoot);
+            if ($real) {
                 return $real;
             }
         }
 
         return null;
+    }
+
+    protected function resolveLearningFile(string $relative, string $expectedDirectory): ?string
+    {
+        $relative = str_replace('\\', '/', ltrim($relative, '/'));
+        if ($relative === '' || str_contains($relative, "\0") || str_contains($relative, '..')) {
+            return null;
+        }
+        $prefix = trim($expectedDirectory, '/') . '/';
+        if (! str_starts_with($relative, $prefix)) {
+            return null;
+        }
+
+        $disk = Storage::disk('learning');
+        if (! $disk->exists($relative)) {
+            return null;
+        }
+
+        $root = realpath($disk->path(''));
+        return $root ? $this->realWithinRoot($disk->path($relative), $root) : null;
+    }
+
+    protected function realWithinRoot(string $candidate, string $root): ?string
+    {
+        if ($candidate === '' || ! is_file($candidate)) {
+            return null;
+        }
+        $real = realpath($candidate);
+        $root = realpath($root);
+        if (! $real || ! $root) {
+            return null;
+        }
+        $real = str_replace('\\', '/', $real);
+        $root = rtrim(str_replace('\\', '/', $root), '/');
+        if ($real !== $root && ! str_starts_with($real, $root . '/')) {
+            return null;
+        }
+        return $real;
+    }
+
+    public function Frontend_DownloadHandout($file)
+    {
+        $hasAdminSession = session()->has('admin_user');
+        $rbac = null;
+        $admin = null;
+
+        if ($hasAdminSession) {
+            $rbac = app(\App\Services\PermissionService::class);
+            $rbac->flushCache();
+            $admin = $rbac->actingAdmin();
+            $adminAllowed = $admin && $rbac->isActiveStaff($admin) && (
+                $rbac->can($admin, 'courses.view')
+                || $rbac->can($admin, 'courses.edit')
+                || $rbac->can($admin, 'courses.create')
+            );
+            if (! $adminAllowed) {
+                abort(403, 'Your staff account is not authorized to download course handouts.');
+            }
+        } elseif (! auth()->check()) {
+            return redirect()->route('login', ['redirect' => route('course.handout', ['file' => $file])])
+                ->with('warning', 'Please log in to your student account to download this handout.');
+        } elseif (! auth()->user()->hasLearningAccess()) {
+            abort(403, 'Your course access has expired. Renew access to a course to download course handouts.');
+        }
+
+        $file = (string) $file;
+        if ($file === '' || basename($file) !== $file || ! preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]*\.(pdf|docx?|pptx?|zip)$/i', $file)) {
+            abort(404);
+        }
+
+        $privatePath = $this->resolveLearningFile('handouts/' . $file, 'handouts');
+        if ($privatePath) {
+            return response()->download($privatePath, $file);
+        }
+
+        // Legacy public handout files remain available through this authorized route.
+        $publicRoot = realpath(public_path());
+        if ($publicRoot) {
+            $legacy = $this->realWithinRoot(public_path('uploads/courses/handouts/' . $file), $publicRoot);
+            if ($legacy) {
+                return response()->download($legacy, $file);
+            }
+        }
+
+        abort(404);
     }
 
     // Courses
@@ -252,10 +348,6 @@ class RouteController extends Controller
                     break;
                 }
             }
-        }
-
-        if (! $course && ! empty($courses)) {
-            $course = reset($courses);
         }
 
         if (! $course) {
@@ -285,9 +377,29 @@ class RouteController extends Controller
     // User Account
     public function Frontend_Profile()
     {
-        $courses = SiteContentService::getAllCourses();
+        $user = auth()->user();
 
-        return view('frontend.pages.authentication.profile', compact('courses'));
+        if (! $user) {
+            if (session()->has('admin_user')) {
+                return redirect()->route('admin.dashboard');
+            }
+
+            return redirect()->guest(route('login'));
+        }
+
+        if ($user->role === 'student') {
+            return redirect()->route('student.settings');
+        }
+
+        if ($user->isAdminRole()) {
+            return redirect()->route('admin.dashboard');
+        }
+
+        if ($user->role === 'sales_agent') {
+            return redirect()->route('agent.dashboard');
+        }
+
+        return redirect()->route('home');
     }
 
     // Blogs
@@ -296,9 +408,12 @@ class RouteController extends Controller
         $allBlogs = SiteContentService::getAllBlogs();
         $blogs = $allBlogs;
 
-        $selectedCategory = $request->query('category');
-        $selectedTag = $request->query('tag');
-        $searchQuery = $request->query('search');
+        $selectedCategory = is_string($request->query('category')) ? trim($request->query('category')) : null;
+        $selectedTag = is_string($request->query('tag')) ? trim($request->query('tag')) : null;
+        $searchQuery = is_string($request->query('search')) ? trim($request->query('search')) : null;
+        if ($searchQuery !== null && mb_strlen($searchQuery) > 100) {
+            $searchQuery = mb_substr($searchQuery, 0, 100);
+        }
 
         if ($selectedCategory) {
             $blogs = array_filter($blogs, function ($b) use ($selectedCategory) {
@@ -348,8 +463,21 @@ class RouteController extends Controller
         // Recent posts (latest 3)
         $recentPosts = array_slice($allBlogs, 0, 3);
 
+        $filteredBlogs = array_values($blogs);
+        $perPage = 9;
+        $page = max(1, (int) $request->query('page', 1));
+        $paginator = new LengthAwarePaginator(
+            array_slice($filteredBlogs, ($page - 1) * $perPage, $perPage),
+            count($filteredBlogs),
+            $perPage,
+            $page,
+            ['path' => route('blog'), 'query' => $request->only(['category', 'tag', 'search'])]
+        );
+        $blogs = $paginator->items();
+
         return view('frontend.pages.blog', compact(
             'blogs',
+            'paginator',
             'categories',
             'popularTags',
             'recentPosts',
@@ -379,13 +507,27 @@ class RouteController extends Controller
             }
         }
 
-        if (!$blog && !empty($allBlogs)) {
-            $blog = reset($allBlogs);
-            $currentIndex = 0;
-        }
-
         if (!$blog) {
-            return redirect()->route('blog');
+            $redirect = null;
+            if ($slug) {
+                $redirect = BlogSlugRedirect::query()->where('old_slug', $slug)->first();
+            }
+            if ($redirect) {
+                $target = $redirect->blog_id ? ($allBlogs[$redirect->blog?->slug ?? ''] ?? null) : null;
+                if (! $target && $redirect->blog) {
+                    foreach ($allBlogs as $candidate) {
+                        if ((int) ($candidate['id'] ?? 0) === (int) $redirect->blog->id) {
+                            $target = $candidate;
+                            break;
+                        }
+                    }
+                }
+                if ($target) {
+                    return redirect()->route('blog-details', $target['slug'], 301);
+                }
+            }
+
+            abort(404);
         }
 
         // Previous and Next Post
@@ -482,6 +624,10 @@ class RouteController extends Controller
                 ->with('warning', 'Please log in to your student account to attempt this test.');
         }
 
+        if (! $user->hasLearningAccess()) {
+            abort(403, 'Your course access has expired. Renew access to a course to attempt mock tests.');
+        }
+
         $tests = SiteContentService::getAllTests();
         $test = $tests[$slug] ?? null;
 
@@ -502,6 +648,10 @@ class RouteController extends Controller
         if (! $user) {
             return redirect()->route('login', ['redirect' => route('test.take', $slug)])
                 ->with('warning', 'Please log in to your account to submit the test.');
+        }
+
+        if (! $user->hasLearningAccess()) {
+            abort(403, 'Your course access has expired. Renew access to a course to submit mock tests.');
         }
 
         $tests = SiteContentService::getAllTests();

@@ -75,9 +75,6 @@ class AgentDashboardController extends Controller
             }
         }
 
-        $adjustmentTotal = $agent->adjustmentsTotal();
-        $availableBalance = ($commissionTotals['approved']['amount'] ?? 0) - $adjustmentTotal;
-
         return view('agent.dashboard', [
             'agent' => $agent,
             'coupons' => $coupons,
@@ -90,8 +87,6 @@ class AgentDashboardController extends Controller
                 'discount_total' => (int) ($orderStats->discount_total ?? 0),
             ],
             'commissionTotals' => $commissionTotals,
-            'adjustmentTotal' => $adjustmentTotal,
-            'availableBalance' => $availableBalance,
         ]);
     }
 }

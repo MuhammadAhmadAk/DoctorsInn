@@ -245,7 +245,8 @@ class RbacRolesTest extends TestCase
         $definitions = $response->viewData('definitions');
         $this->assertFalse($definitions['support_agent']['is_active']);
         $this->assertEqualsCanonicalizing(['students.view', 'library.view'], $definitions['support_agent']['permissions']);
-        $response->assertSee('2 of 46 perms');
+        $totalPermissions = count(app(\App\Services\PermissionService::class)->allPermissions());
+        $response->assertSee('2 of ' . $totalPermissions . ' perms');
 
         $rbac = app(\App\Services\PermissionService::class);
         $rbac->flushCache();

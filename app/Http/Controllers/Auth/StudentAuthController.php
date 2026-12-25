@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Support\SafeRedirect;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
@@ -16,9 +17,14 @@ class StudentAuthController extends Controller
      */
     public function showLoginForm(Request $request)
     {
+        $user = Auth::user();
+        if ($user && $user->role === 'student' && ! $user->isAccountActive()) {
+            $this->clearStudentSession();
+        }
+
         if (Auth::check() || session()->has('user')) {
-            $redirect = $request->query('redirect');
-            return $redirect ? redirect($redirect) : redirect()->route('home');
+            $redirect = SafeRedirect::resolve($request->query('redirect'), $request, route('home'));
+            return redirect($redirect);
         }
 
         return view('frontend.pages.authentication.login');
@@ -41,11 +47,18 @@ class StudentAuthController extends Controller
         // 1. Attempt Database Authentication
         $user = User::where('email', $email)->first();
 
+        if ($user && $user->role === 'student' && ! $user->isAccountActive()) {
+            return back()
+                ->withInput($request->only('email'))
+                ->with('error', 'This student account is inactive or has been deleted and can no longer sign in.');
+        }
+
         if ($user && Hash::check($password, $user->password)) {
             Auth::login($user, $remember);
 
             // Sync session format for all frontend components
             session([
+                'student_session_epoch' => (int) ($user->session_epoch ?? 0),
                 'user' => [
                     'id' => $user->id,
                     'name' => $user->name,
@@ -72,12 +85,9 @@ class StudentAuthController extends Controller
                     ->with('success', 'Welcome back, ' . $user->name . '!');
             }
 
-            $redirectUrl = $request->input('redirect');
-            if ($redirectUrl && filter_var($redirectUrl, FILTER_VALIDATE_URL)) {
-                return redirect($redirectUrl)->with('success', 'Welcome back, ' . $user->name . '!');
-            }
+            $redirectUrl = SafeRedirect::resolve($request->input('redirect'), $request, route('home'));
 
-            return redirect()->route('home')->with('success', 'Welcome back, ' . $user->name . '!');
+            return redirect($redirectUrl)->with('success', 'Welcome back, ' . $user->name . '!');
         }
 
         if ($user && $user->google_id && empty($user->password)) {
@@ -152,6 +162,7 @@ class StudentAuthController extends Controller
         Auth::login($user, true);
 
         session([
+            'student_session_epoch' => (int) ($user->session_epoch ?? 0),
             'user' => [
                 'id' => $user->id,
                 'name' => $user->name,
@@ -164,12 +175,9 @@ class StudentAuthController extends Controller
             ],
         ]);
 
-        $redirectUrl = $request->input('redirect');
-        if ($redirectUrl && filter_var($redirectUrl, FILTER_VALIDATE_URL)) {
-            return redirect($redirectUrl)->with('success', 'Account created successfully! Welcome to DoctorsInn, ' . $user->name . '.');
-        }
+        $redirectUrl = SafeRedirect::resolve($request->input('redirect'), $request, route('home'));
 
-        return redirect()->route('home')->with('success', 'Account created successfully! Welcome to DoctorsInn, ' . $user->name . '.');
+        return redirect($redirectUrl)->with('success', 'Account created successfully! Welcome to DoctorsInn, ' . $user->name . '.');
     }
 
     /**
@@ -177,8 +185,11 @@ class StudentAuthController extends Controller
      */
     public function redirectToGoogle(Request $request)
     {
-        if ($request->has('redirect')) {
-            session(['auth_redirect' => $request->input('redirect')]);
+        $safeRedirect = SafeRedirect::resolve($request->input('redirect'), $request);
+        if ($safeRedirect) {
+            session(['auth_redirect' => $safeRedirect]);
+        } else {
+            session()->forget('auth_redirect');
         }
 
         $clientId = config('services.google.client_id');
@@ -192,7 +203,7 @@ class StudentAuthController extends Controller
         try {
             return Socialite::driver('google')->redirect();
         } catch (\Throwable $e) {
-            return redirect()->route('login')->with('error', 'Google Sign-In error: ' . $e->getMessage());
+            return redirect()->route('login')->with('error', 'Google Sign-In is temporarily unavailable. Please try again or use email login.');
         }
     }
 
@@ -201,7 +212,11 @@ class StudentAuthController extends Controller
      */
     public function handleGoogleCallback(Request $request)
     {
-        $redirectUrl = session()->pull('auth_redirect', route('home'));
+        $redirectUrl = SafeRedirect::resolve(
+            session()->pull('auth_redirect', route('home')),
+            $request,
+            route('home')
+        );
 
         try {
             $googleUser = Socialite::driver('google')->user();
@@ -220,6 +235,11 @@ class StudentAuthController extends Controller
             ->first();
 
         if ($user) {
+            if ($user->role === 'student' && ! $user->isAccountActive()) {
+                return redirect()->route('login')
+                    ->with('error', 'This student account is inactive or has been deleted and can no longer sign in.');
+            }
+
             if ($user->role === 'sales_agent') {
                 $agent = \App\Models\SalesAgent::query()->where('user_id', $user->id)->first();
                 if (! $agent || ! $agent->is_active || $user->is_active === false) {
@@ -251,6 +271,7 @@ class StudentAuthController extends Controller
         Auth::login($user, true);
 
         session([
+            'student_session_epoch' => (int) ($user->session_epoch ?? 0),
             'user' => [
                 'id' => $user->id,
                 'name' => $user->name,
@@ -282,5 +303,23 @@ class StudentAuthController extends Controller
         session()->regenerateToken();
 
         return redirect()->route('home')->with('success', 'You have been successfully logged out.');
+    }
+
+    protected function clearStudentSession(): void
+    {
+        $adminSession = session('admin_user');
+        $userId = Auth::id();
+
+        Auth::logout();
+        if ($userId) {
+            User::query()->whereKey($userId)->update(['remember_token' => null]);
+        }
+        session()->forget('user');
+        session()->invalidate();
+        session()->regenerateToken();
+
+        if ($adminSession !== null) {
+            session(['admin_user' => $adminSession]);
+        }
     }
 }

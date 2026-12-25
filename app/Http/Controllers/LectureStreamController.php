@@ -3,10 +3,13 @@
 namespace App\Http\Controllers;
 
 use App\Models\LectureProgress;
+use App\Models\LectureSubtitle;
 use App\Models\LectureVideo;
 use App\Models\User;
 use App\Services\LectureStreamService;
+use App\Services\LectureSubtitleService;
 use App\Services\PermissionService;
+use App\Services\VideoProcessingService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -14,8 +17,11 @@ use Illuminate\Support\Facades\Cache;
 
 class LectureStreamController extends Controller
 {
-    public function __construct(protected LectureStreamService $streams)
-    {
+    public function __construct(
+        protected LectureStreamService $streams,
+        protected LectureSubtitleService $subtitles,
+        protected VideoProcessingService $videoProcessor
+    ) {
     }
 
     /**
@@ -75,7 +81,7 @@ class LectureStreamController extends Controller
     {
         $this->authorizeView($request, $video);
 
-        if ($video->status !== 'ready' || $video->hls_path) {
+        if ($video->status !== 'ready' || $video->hls_path || ! $this->videoProcessor->isDirectPlaybackPath($video->original_path)) {
             abort(404);
         }
 
@@ -97,11 +103,15 @@ class LectureStreamController extends Controller
     {
         $this->authorizeView($request, $video);
 
-        if ($video->status !== 'ready' || (! $video->hls_path && ! $video->original_path)) {
+        if ($video->status !== 'ready' || (! $video->hls_path && ! $this->videoProcessor->isDirectPlaybackPath($video->original_path))) {
+            $message = $video->status !== 'ready'
+                ? ($video->error_message ?: 'This lecture is still being processed.')
+                : ($video->error_message ?: 'This lecture video format is not supported for direct playback.');
+
             return response()->json([
                 'ready' => false,
                 'status' => $video->status,
-                'message' => 'This lecture is still being processed.',
+                'message' => $message,
             ], 409);
         }
 
@@ -109,19 +119,62 @@ class LectureStreamController extends Controller
             'ready' => true,
             'url' => $this->streams->playbackUrl($video),
             'type' => $this->streams->playbackMime($video),
+            'subtitles' => $this->subtitles->playbackTracks($video),
             'expires_in' => (int) config('video.playback_url_ttl_minutes', 180) * 60,
+        ]);
+    }
+
+    /**
+     * Signed, authorised WebVTT delivery for a lecture subtitle track.
+     */
+    public function streamSubtitle(Request $request, LectureVideo $video, LectureSubtitle $subtitle)
+    {
+        if ((int) $subtitle->lecture_video_id !== (int) $video->id) {
+            abort(404);
+        }
+
+        $this->authorizeView($request, $video);
+
+        if ($video->status !== 'ready') {
+            abort(404);
+        }
+
+        $path = $this->subtitles->streamAbsolutePath($subtitle);
+        if (! $path) {
+            abort(404);
+        }
+
+        $content = @file_get_contents($path);
+        if ($content === false) {
+            abort(404);
+        }
+
+        return response($content, 200, [
+            'Content-Type' => 'text/vtt; charset=UTF-8',
+            'Content-Disposition' => 'inline; filename="' . $subtitle->language_code . '.vtt"',
+            'Cache-Control' => 'private, no-store, max-age=0',
+            'X-Content-Type-Options' => 'nosniff',
         ]);
     }
 
     public function saveProgress(Request $request, LectureVideo $video): JsonResponse
     {
-        $userId = (int) Auth::id();
+        $user = Auth::user();
+        $userId = (int) ($user?->id ?? 0);
         if (! $userId) {
             return response()->json(['saved' => false, 'message' => 'Authentication required.'], 401);
         }
 
+        if (! $user->isAccountActive()) {
+            return response()->json(['saved' => false, 'message' => 'Your student account is no longer active.'], 403);
+        }
+
         if (! $this->streams->canView($video, false, true, $userId)) {
             return response()->json(['saved' => false, 'message' => 'You do not have access to this lecture.'], 403);
+        }
+
+        if ($video->status !== 'ready') {
+            return response()->json(['saved' => false, 'message' => 'This lecture is not ready for playback yet.'], 409);
         }
 
         $data = $request->validate([
@@ -187,12 +240,16 @@ class LectureStreamController extends Controller
             abort(403, 'Your staff account is not authorized for this lecture.');
         }
 
-        if ($video->status !== 'ready' || (! $video->hls_path && ! $video->original_path)) {
+        if ($video->status !== 'ready' || (! $video->hls_path && ! $this->videoProcessor->isDirectPlaybackPath($video->original_path))) {
+            $message = $video->error_message ?: ($video->status !== 'ready'
+                ? 'Lecture is still being processed.'
+                : 'This lecture video format is not supported for direct playback.');
+
             return response()->json([
                 'ready' => false,
                 'status' => $video->status,
                 'progress' => $video->progress,
-                'message' => $video->error_message ?: 'Lecture is still being processed.',
+                'message' => $message,
             ], 409);
         }
 
@@ -200,6 +257,7 @@ class LectureStreamController extends Controller
             'ready' => true,
             'url' => $this->streams->playbackUrl($video),
             'type' => $this->streams->playbackMime($video),
+            'subtitles' => $this->subtitles->playbackTracks($video),
             'expires_in' => (int) config('video.playback_url_ttl_minutes', 180) * 60,
         ]);
     }
@@ -220,20 +278,35 @@ class LectureStreamController extends Controller
             abort(403, 'You are not allowed to watch this lecture.');
         }
 
+        if (! $user->isAccountActive()) {
+            abort(403, 'Your student account is no longer active.');
+        }
+
         $userId = (int) $user->id;
 
         // HLS players request dozens of segments per lecture; cache the
-        // access decision so each segment does not repeat the user/enrollment
-        // lookups on top of an already costly PHP bootstrap.
-        $allowed = Cache::remember(
-            'lecture-access:' . $userId . ':' . ($video->course_id ?? 0),
-            now()->addMinutes(5),
-            fn () => $this->streams->canView($video, false, true, $userId)
-        );
+        // access decision together with the enrollment expiry so a cached
+        // allow can never outlive the enrollment timestamp.
+        $cacheKey = 'lecture-access:' . $userId . ':' . ($video->course_id ?? 0);
+        $cached = Cache::get($cacheKey);
+        $nowTimestamp = now()->getTimestamp();
 
-        if (! $allowed) {
+        if (is_array($cached) && ! empty($cached['allowed'])) {
+            $expiresAt = $cached['expires_at'] ?? null;
+            if ($expiresAt === null || (int) $expiresAt > $nowTimestamp) {
+                return;
+            }
+        }
+
+        Cache::forget($cacheKey);
+
+        $access = $this->streams->courseAccess($userId, $video->course_id);
+
+        if (! $access['allowed'] || ($access['expires_at'] !== null && (int) $access['expires_at'] <= $nowTimestamp)) {
             abort(403, 'You are not allowed to watch this lecture.');
         }
+
+        Cache::put($cacheKey, $access, now()->addMinutes(5));
     }
 
     protected function adminCanAccessLecture(LectureVideo $video): bool

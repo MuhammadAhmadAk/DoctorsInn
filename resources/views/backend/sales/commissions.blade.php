@@ -33,7 +33,7 @@
 @include('backend.sales._tabs')
 
 <div class="row g-3 mb-4">
-    @foreach (['pending' => 'Pending', 'approved' => 'Approved', 'paid' => 'Paid', 'reversed' => 'Reversed'] as $statKey => $statLabel)
+    @foreach (['pending' => 'Pending', 'approved' => 'Approved', 'rejected' => 'Rejected', 'paid' => 'Settled'] as $statKey => $statLabel)
         <div class="col-sm-6 col-xl-3">
             <div class="adm-card h-100"><div class="adm-card-body">
                 <div class="small text-muted">{{ $statLabel }} Commissions</div>
@@ -46,9 +46,6 @@
 <div class="adm-card mb-4">
     <div class="adm-card-header">
         <h2 class="adm-card-title"><i class="fa-solid fa-sack-dollar text-primary"></i> Commission Ledger ({{ number_format($commissions->total()) }})</h2>
-        @if ($adjustmentsTotal > 0)
-            <span class="adm-badge adm-badge-danger">Post-payout debits: Rs {{ number_format($adjustmentsTotal / 100, 2) }}</span>
-        @endif
     </div>
     <div class="table-responsive">
         <table class="adm-table">
@@ -72,7 +69,6 @@
                             'approved' => 'adm-badge-primary',
                             'rejected' => 'adm-badge-danger',
                             'paid' => 'adm-badge-success',
-                            'reversed' => 'adm-badge-danger',
                         ][$commission->status] ?? 'adm-badge-primary';
                     @endphp
                     <tr>
@@ -95,13 +91,7 @@
                                 <div class="small text-muted">Reason: {{ $commission->rejection_reason }}</div>
                             @endif
                             @if ($commission->payout)
-                                <div class="small text-muted">Payout #{{ $commission->payout->id }} · {{ $commission->payout->payout_date?->format('d M Y') }}</div>
-                            @endif
-                            @if ($commission->reversal_reason)
-                                <div class="small text-muted">Reversal: {{ $commission->reversal_reason }}</div>
-                            @endif
-                            @if ($commission->adjustment)
-                                <div class="small text-muted">Debit adjustment: {{ $commission->adjustment->amountLabel() }}</div>
+                                <div class="small text-muted">Settlement #{{ $commission->payout->id }} · {{ $commission->payout->payout_date?->format('d M Y') }}</div>
                             @endif
                         </td>
                         <td>
@@ -116,15 +106,6 @@
                                         data-action="{{ route('admin.sales.commissions.reject', $commission) }}"
                                         data-title="Reject Commission" data-label="Rejection Reason" data-placeholder="Explain why this commission is rejected">
                                         Reject
-                                    </button>
-                                @endif
-                                @if ($canReverse && in_array($commission->status, ['pending', 'approved', 'paid'], true))
-                                    <button type="button" class="btn-adm btn-adm-outline reason-btn"
-                                        style="color: #B91C1C; border-color: #FCA5A5;"
-                                        data-bs-toggle="modal" data-bs-target="#reasonModal"
-                                        data-action="{{ route('admin.sales.commissions.reverse', $commission) }}"
-                                        data-title="Reverse Commission" data-label="Reversal Reason" data-placeholder="Explain why this commission is being reversed">
-                                        Reverse
                                     </button>
                                 @endif
                             </div>
@@ -269,7 +250,7 @@
     </div>
 </div>
 
-@if ($canApprove || $canReverse)
+@if ($canApprove)
 <div class="modal fade" id="reasonModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content" style="border-radius: 12px;">
@@ -295,7 +276,7 @@
 @endsection
 
 @section('extra_js')
-@if ($canApprove || $canReverse)
+@if ($canApprove)
 <script>
     document.querySelectorAll('.reason-btn').forEach(function (btn) {
         btn.addEventListener('click', function () {

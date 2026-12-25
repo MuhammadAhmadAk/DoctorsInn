@@ -48,7 +48,7 @@ class EnrollmentPaymentTest extends TestCase
         $course = $this->makeCourse();
         $order = $this->makeOrder($user, $course);
 
-        $paid = app(PaymentService::class)->applyTracker($order, ['state' => 'TRACKER_ENDED', 'amount' => $order->amount]);
+        $paid = app(PaymentService::class)->applyTracker($order, ['state' => 'TRACKER_ENDED', 'amount' => $order->amount, 'currency' => 'PKR']);
 
         $this->assertTrue($paid);
         $this->assertSame(Order::STATUS_PAID, $order->fresh()->status);
@@ -65,8 +65,8 @@ class EnrollmentPaymentTest extends TestCase
         $order = $this->makeOrder($user, $course);
         $payments = app(PaymentService::class);
 
-        $payments->applyTracker($order, ['state' => 'TRACKER_ENDED', 'amount' => $order->amount]);
-        $payments->applyTracker($order->fresh(), ['state' => 'TRACKER_ENDED', 'amount' => $order->amount]);
+        $payments->applyTracker($order, ['state' => 'TRACKER_ENDED', 'amount' => $order->amount, 'currency' => 'PKR']);
+        $payments->applyTracker($order->fresh(), ['state' => 'TRACKER_ENDED', 'amount' => $order->amount, 'currency' => 'PKR']);
 
         $this->assertSame(1, Enrollment::count());
     }
@@ -77,7 +77,7 @@ class EnrollmentPaymentTest extends TestCase
         $course = $this->makeCourse();
         $order = $this->makeOrder($user, $course);
 
-        $paid = app(PaymentService::class)->applyTracker($order, ['state' => 'TRACKER_ENDED', 'amount' => 100]);
+        $paid = app(PaymentService::class)->applyTracker($order, ['state' => 'TRACKER_ENDED', 'amount' => 100, 'currency' => 'PKR']);
 
         $this->assertFalse($paid);
         $this->assertSame(Order::STATUS_FAILED, $order->fresh()->status);

@@ -7,11 +7,17 @@ use App\Models\Faq;
 use App\Models\Instructor;
 use App\Models\SiteContent;
 use App\Models\Testimonial;
+use App\Services\AuditLogger;
 use App\Services\SiteContentService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class CmsController extends Controller
 {
+    public function __construct(protected AuditLogger $audit)
+    {
+    }
+
     /**
      * Website Content & Images Manager (Sections, Texts, Branding, Media)
      */
@@ -59,22 +65,73 @@ class CmsController extends Controller
         $values = $request->input('values', []);
         $files = $request->file('images', []);
 
-        foreach ($values as $key => $val) {
-            SiteContent::where('key', $key)->update([
-                'value' => is_string($val) ? trim($val) : $val,
-            ]);
+        if (! is_array($values)) {
+            $values = [];
+        }
+        if (! is_array($files)) {
+            $files = [];
         }
 
+        $validatedFiles = [];
         foreach ($files as $key => $file) {
             if ($file && $file->isValid()) {
                 $request->validate([
-                    "images.{$key}" => 'image|mimes:jpeg,png,jpg,webp,avif,svg,gif|max:8192',
+                    "images.{$key}" => 'image|mimes:jpeg,png,jpg,webp,avif,gif|max:8192',
                 ]);
-                $uploadedPath = SiteContentService::uploadImage($file, 'cms');
-                if ($uploadedPath) {
-                    SiteContent::where('key', $key)->update(['value' => $uploadedPath]);
-                }
+                $validatedFiles[$key] = $file;
             }
+        }
+
+        $changedKeys = array_values(array_unique(array_merge(
+            array_keys($values),
+            array_keys($validatedFiles)
+        )));
+
+        $uploadedPaths = [];
+
+        try {
+            DB::transaction(function () use ($values, $validatedFiles, $section, $changedKeys, &$uploadedPaths) {
+                $existing = SiteContent::query()->whereIn('key', $changedKeys)->get()->keyBy('key');
+                $before = [];
+                $after = [];
+
+                foreach ($values as $key => $val) {
+                    $record = $existing->get($key);
+                    if (! $record) {
+                        continue;
+                    }
+                    $before[$key] = $record->value;
+                    $clean = is_string($val) ? trim($val) : $val;
+                    $record->update(['value' => $clean]);
+                    $after[$key] = $clean;
+                }
+
+                foreach ($validatedFiles as $key => $file) {
+                    $record = $existing->get($key);
+                    if (! $record) {
+                        continue;
+                    }
+                    $uploadedPath = SiteContentService::uploadImage($file, 'cms');
+                    if ($uploadedPath) {
+                        $uploadedPaths[] = $uploadedPath;
+                        $before[$key] = $before[$key] ?? $record->value;
+                        $record->update(['value' => $uploadedPath]);
+                        $after[$key] = $uploadedPath;
+                    }
+                }
+
+                if ($before !== [] || $after !== []) {
+                    $this->audit->record('cms.section_updated', 'CmsSection', $before, $after, [
+                        'section' => (string) $section,
+                        'keys' => array_keys($after),
+                    ]);
+                }
+            });
+        } catch (\Throwable $e) {
+            foreach ($uploadedPaths as $path) {
+                SiteContentService::deleteImage($path);
+            }
+            throw $e;
         }
 
         SiteContentService::flushCache();
@@ -101,8 +158,9 @@ class CmsController extends Controller
             'image' => 'nullable|string|max:255',
         ]);
 
+        $uploadedPath = null;
         if ($request->hasFile('image_file')) {
-            $data['image'] = SiteContentService::uploadImage($request->file('image_file'), 'instructors');
+            $data['image'] = $uploadedPath = SiteContentService::uploadImage($request->file('image_file'), 'instructors');
         }
 
         $payload = [
@@ -115,19 +173,36 @@ class CmsController extends Controller
             'instagram_url' => $data['instagram_url'] ?? 'https://instagram.com/',
             'is_active' => true,
         ];
-        if (!empty($data['image'])) {
+        if (! empty($data['image'])) {
             $payload['image'] = $data['image'];
         }
 
-        if (!empty($data['id'])) {
-            Instructor::where('id', $data['id'])->update($payload);
-            SiteContentService::flushCache();
-            return back()->with('success', 'Instructor updated successfully!');
+        try {
+            if (! empty($data['id'])) {
+                $instructor = Instructor::findOrFail($data['id']);
+                $before = $this->instructorSnapshot($instructor);
+                DB::transaction(function () use ($instructor, $payload, $before) {
+                    $instructor->update($payload);
+                    $this->audit->record('instructor.updated', $instructor, $before, $this->instructorSnapshot($instructor));
+                });
+                SiteContentService::flushCache();
+                return back()->with('success', 'Instructor updated successfully!');
+            }
+
+            $payload['image'] = $payload['image'] ?? 'frontend/img/team/team_2_1.jpg';
+            $payload['sort_order'] = (Instructor::max('sort_order') ?? 0) + 1;
+            DB::transaction(function () use ($payload) {
+                $instructor = Instructor::create($payload);
+                $this->audit->record('instructor.created', $instructor, [], $this->instructorSnapshot($instructor));
+            });
+        } catch (\Throwable $e) {
+            if ($uploadedPath) {
+                SiteContentService::deleteImage($uploadedPath);
+            }
+            throw $e;
         }
 
-        $payload['image'] = $payload['image'] ?? 'frontend/img/team/team_2_1.jpg';
-        $payload['sort_order'] = (Instructor::max('sort_order') ?? 0) + 1;
-        Instructor::create($payload);
+        SiteContentService::flushCache();
 
         return redirect()->route('admin.cms', ['tab' => 'instructors'])
             ->with('success', 'New instructor added to Faculty section!');
@@ -135,7 +210,17 @@ class CmsController extends Controller
 
     public function deleteInstructor($id)
     {
-        Instructor::where('id', $id)->delete();
+        $instructor = Instructor::find($id);
+        if ($instructor) {
+            $before = $this->instructorSnapshot($instructor);
+            $target = ['type' => 'Instructor', 'id' => (int) $instructor->id];
+            DB::transaction(function () use ($instructor, $before, $target) {
+                $instructor->delete();
+                $this->audit->record('instructor.deleted', $target, $before, []);
+            });
+            SiteContentService::flushCache();
+        }
+
         return redirect()->route('admin.cms', ['tab' => 'instructors'])
             ->with('success', 'Instructor removed.');
     }
@@ -156,8 +241,9 @@ class CmsController extends Controller
             'avatar' => 'nullable|string|max:255',
         ]);
 
+        $uploadedPath = null;
         if ($request->hasFile('avatar_file')) {
-            $data['avatar'] = SiteContentService::uploadImage($request->file('avatar_file'), 'testimonials');
+            $data['avatar'] = $uploadedPath = SiteContentService::uploadImage($request->file('avatar_file'), 'testimonials');
         }
 
         $payload = [
@@ -168,20 +254,37 @@ class CmsController extends Controller
             'rating' => $data['rating'] ?: '5.0',
             'is_active' => true,
         ];
-        if (!empty($data['avatar'])) {
+        if (! empty($data['avatar'])) {
             $payload['avatar'] = $data['avatar'];
         }
 
-        if (!empty($data['id'])) {
-            Testimonial::where('id', $data['id'])->update($payload);
-            SiteContentService::flushCache();
-            return redirect()->route('admin.cms', ['tab' => 'testimonials'])
-                ->with('success', 'Testimonial updated!');
+        try {
+            if (! empty($data['id'])) {
+                $testimonial = Testimonial::findOrFail($data['id']);
+                $before = $this->testimonialSnapshot($testimonial);
+                DB::transaction(function () use ($testimonial, $payload, $before) {
+                    $testimonial->update($payload);
+                    $this->audit->record('testimonial.updated', $testimonial, $before, $this->testimonialSnapshot($testimonial));
+                });
+                SiteContentService::flushCache();
+                return redirect()->route('admin.cms', ['tab' => 'testimonials'])
+                    ->with('success', 'Testimonial updated!');
+            }
+
+            $payload['avatar'] = $payload['avatar'] ?? 'frontend/img/testimonial/testi_2_1.png';
+            $payload['sort_order'] = (Testimonial::max('sort_order') ?? 0) + 1;
+            DB::transaction(function () use ($payload) {
+                $testimonial = Testimonial::create($payload);
+                $this->audit->record('testimonial.created', $testimonial, [], $this->testimonialSnapshot($testimonial));
+            });
+        } catch (\Throwable $e) {
+            if ($uploadedPath) {
+                SiteContentService::deleteImage($uploadedPath);
+            }
+            throw $e;
         }
 
-        $payload['avatar'] = $payload['avatar'] ?? 'frontend/img/testimonial/testi_2_1.png';
-        $payload['sort_order'] = (Testimonial::max('sort_order') ?? 0) + 1;
-        Testimonial::create($payload);
+        SiteContentService::flushCache();
 
         return redirect()->route('admin.cms', ['tab' => 'testimonials'])
             ->with('success', 'New student testimonial published!');
@@ -189,7 +292,17 @@ class CmsController extends Controller
 
     public function deleteTestimonial($id)
     {
-        Testimonial::where('id', $id)->delete();
+        $testimonial = Testimonial::find($id);
+        if ($testimonial) {
+            $before = $this->testimonialSnapshot($testimonial);
+            $target = ['type' => 'Testimonial', 'id' => (int) $testimonial->id];
+            DB::transaction(function () use ($testimonial, $before, $target) {
+                $testimonial->delete();
+                $this->audit->record('testimonial.deleted', $target, $before, []);
+            });
+            SiteContentService::flushCache();
+        }
+
         return redirect()->route('admin.cms', ['tab' => 'testimonials'])
             ->with('success', 'Testimonial removed.');
     }
@@ -215,15 +328,24 @@ class CmsController extends Controller
             'is_active' => true,
         ];
 
-        if (!empty($data['id'])) {
-            Faq::where('id', $data['id'])->update($payload);
+        if (! empty($data['id'])) {
+            $faq = Faq::findOrFail($data['id']);
+            $before = $this->faqSnapshot($faq);
+            DB::transaction(function () use ($faq, $payload, $before) {
+                $faq->update($payload);
+                $this->audit->record('faq.updated', $faq, $before, $this->faqSnapshot($faq));
+            });
             SiteContentService::flushCache();
             return redirect()->route('admin.cms', ['tab' => 'faqs'])
                 ->with('success', 'FAQ updated!');
         }
 
         $payload['sort_order'] = (Faq::max('sort_order') ?? 0) + 1;
-        Faq::create($payload);
+        DB::transaction(function () use ($payload) {
+            $faq = Faq::create($payload);
+            $this->audit->record('faq.created', $faq, [], $this->faqSnapshot($faq));
+        });
+        SiteContentService::flushCache();
 
         return redirect()->route('admin.cms', ['tab' => 'faqs'])
             ->with('success', 'New FAQ published!');
@@ -231,8 +353,51 @@ class CmsController extends Controller
 
     public function deleteFaq($id)
     {
-        Faq::where('id', $id)->delete();
+        $faq = Faq::find($id);
+        if ($faq) {
+            $before = $this->faqSnapshot($faq);
+            $target = ['type' => 'Faq', 'id' => (int) $faq->id];
+            DB::transaction(function () use ($faq, $before, $target) {
+                $faq->delete();
+                $this->audit->record('faq.deleted', $target, $before, []);
+            });
+            SiteContentService::flushCache();
+        }
+
         return redirect()->route('admin.cms', ['tab' => 'faqs'])
             ->with('success', 'FAQ deleted.');
+    }
+
+    protected function instructorSnapshot(Instructor $instructor): array
+    {
+        return [
+            'name' => $instructor->name,
+            'designation' => $instructor->designation,
+            'rating' => $instructor->rating,
+            'image' => $instructor->image,
+            'is_active' => (bool) $instructor->is_active,
+        ];
+    }
+
+    protected function testimonialSnapshot(Testimonial $testimonial): array
+    {
+        return [
+            'headline' => $testimonial->headline,
+            'student_name' => $testimonial->student_name,
+            'student_batch' => $testimonial->student_batch,
+            'rating' => $testimonial->rating,
+            'avatar' => $testimonial->avatar,
+            'is_active' => (bool) $testimonial->is_active,
+        ];
+    }
+
+    protected function faqSnapshot(Faq $faq): array
+    {
+        return [
+            'question' => $faq->question,
+            'category' => $faq->category,
+            'show_on_home' => (bool) $faq->show_on_home,
+            'is_active' => (bool) $faq->is_active,
+        ];
     }
 }

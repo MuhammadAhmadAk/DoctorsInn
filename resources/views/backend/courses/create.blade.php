@@ -1190,6 +1190,39 @@
                     </div>
                 </div>
 
+                <div class="studio-section d-none" id="subtitleSection">
+                    <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+                        <div class="studio-section-label mb-0">Lecture subtitles</div>
+                        <span class="font-10 text-muted">WebVTT (.vtt) or SubRip (.srt) &middot; max {{ (int) config('video.subtitle_max_kb', 512) }} KB</span>
+                    </div>
+                    <div id="subtitleList" class="d-flex flex-column gap-2 mb-2"></div>
+                    <div id="subtitleEmpty" class="studio-hint mb-2">No subtitle tracks added for this lecture yet.</div>
+                    <div id="subtitleError" class="alert alert-danger d-none py-1 px-2 font-11 mb-2" role="alert"></div>
+                    <form id="subtitleForm" onsubmit="saveSubtitle(event)" novalidate>
+                        <input type="hidden" id="subtitleEditId" value="">
+                        <div class="row g-2 align-items-end">
+                            <div class="col-md-3">
+                                <label class="form-label" for="subtitleLanguageCode">Language code</label>
+                                <input type="text" id="subtitleLanguageCode" class="form-control form-control-sm" maxlength="12" placeholder="e.g. en, ur" required>
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label" for="subtitleLanguageLabel">Language label</label>
+                                <input type="text" id="subtitleLanguageLabel" class="form-control form-control-sm" maxlength="80" placeholder="e.g. English" required>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label" for="subtitleFile">Subtitle file</label>
+                                <input type="file" id="subtitleFile" class="form-control form-control-sm" accept=".vtt,.srt,text/vtt,application/x-subrip" required>
+                                <div class="studio-hint mt-1" id="subtitleFileHint">Upload a .vtt or .srt file. SRT files are safely converted to WebVTT.</div>
+                            </div>
+                            <div class="col-12 d-flex align-items-center gap-2">
+                                <button type="submit" id="btnSaveSubtitle" class="btn-adm btn-adm-primary btn-sm">Add subtitle</button>
+                                <button type="button" id="btnCancelSubtitleEdit" class="btn-adm btn-adm-outline btn-sm d-none" onclick="resetSubtitleForm()">Cancel edit</button>
+                                <span id="subtitleStatus" class="font-11 text-success d-none"></span>
+                            </div>
+                        </div>
+                    </form>
+                </div>
+
                 <div class="studio-section">
                     <div class="studio-section-label">Study material</div>
                     <div class="row g-3">
@@ -2229,6 +2262,7 @@ function applyLectureState(lecture, fromPoll = false) {
         if (retryBtn) retryBtn.classList.add('d-none');
         if (saveBtn) saveBtn.disabled = false;
         stopLecturePolling();
+        renderSubtitleSection([], null);
         return;
     }
 
@@ -2240,11 +2274,13 @@ function applyLectureState(lecture, fromPoll = false) {
         if (processingWrap) processingWrap.classList.add('d-none');
         if (retryBtn) retryBtn.classList.add('d-none');
         if (saveBtn) saveBtn.disabled = false;
+        renderSubtitleSection(lecture.subtitles || [], lecture);
         loadLecturePreview(lecture.id);
         stopLecturePolling();
         return;
     }
 
+    renderSubtitleSection([], null);
     if (previewWrap) previewWrap.classList.add('d-none');
     if (processingWrap) processingWrap.classList.remove('d-none');
 
@@ -2276,6 +2312,255 @@ function applyLectureState(lecture, fromPoll = false) {
     if (retryBtn) retryBtn.classList.add('d-none');
     if (saveBtn) saveBtn.disabled = true;
     if (!fromPoll) startLecturePolling(lecture.id);
+}
+
+// =============================================================================
+// LECTURE SUBTITLE MANAGEMENT (per-lecture WebVTT / SRT tracks)
+// =============================================================================
+let currentSubtitles = [];
+
+function lectureAdminBase() {
+    return COURSE_STUDIO_BASE_URL.replace(/\/+$/, '') + '/admin/lectures/';
+}
+
+function setSubtitleError(message) {
+    const el = document.getElementById('subtitleError');
+    if (!el) return;
+    if (message) {
+        el.textContent = message;
+        el.classList.remove('d-none');
+    } else {
+        el.textContent = '';
+        el.classList.add('d-none');
+    }
+}
+
+function setSubtitleStatus(message) {
+    const el = document.getElementById('subtitleStatus');
+    if (!el) return;
+    if (message) {
+        el.textContent = message;
+        el.classList.remove('d-none');
+        window.setTimeout(function () {
+            if (el.textContent === message) el.classList.add('d-none');
+        }, 2500);
+    } else {
+        el.textContent = '';
+        el.classList.add('d-none');
+    }
+}
+
+function formatSubtitleBytes(bytes) {
+    bytes = Number(bytes) || 0;
+    if (bytes >= 1048576) return (bytes / 1048576).toFixed(1) + ' MB';
+    if (bytes >= 1024) return (bytes / 1024).toFixed(1) + ' KB';
+    return bytes + ' B';
+}
+
+function resetSubtitleForm() {
+    const editId = document.getElementById('subtitleEditId');
+    const code = document.getElementById('subtitleLanguageCode');
+    const label = document.getElementById('subtitleLanguageLabel');
+    const file = document.getElementById('subtitleFile');
+    const btn = document.getElementById('btnSaveSubtitle');
+    const cancel = document.getElementById('btnCancelSubtitleEdit');
+    const hint = document.getElementById('subtitleFileHint');
+
+    if (editId) editId.value = '';
+    if (code) code.value = '';
+    if (label) label.value = '';
+    if (file) {
+        file.value = '';
+        file.required = true;
+    }
+    if (btn) {
+        btn.disabled = false;
+        btn.textContent = 'Add subtitle';
+    }
+    if (cancel) cancel.classList.add('d-none');
+    if (hint) hint.textContent = 'Upload a .vtt or .srt file. SRT files are safely converted to WebVTT.';
+    setSubtitleError('');
+}
+
+function renderSubtitleSection(subtitles, lecture) {
+    currentSubtitles = Array.isArray(subtitles) ? subtitles.slice() : [];
+    const section = document.getElementById('subtitleSection');
+    if (!section) return;
+
+    const ready = Boolean(lecture && lecture.id && lecture.status === 'ready');
+    section.classList.toggle('d-none', !ready);
+    if (!ready) {
+        currentSubtitles = [];
+        resetSubtitleForm();
+        return;
+    }
+
+    const list = document.getElementById('subtitleList');
+    const empty = document.getElementById('subtitleEmpty');
+    if (list) {
+        list.innerHTML = '';
+        currentSubtitles.forEach(function (subtitle) {
+            const row = document.createElement('div');
+            row.className = 'd-flex align-items-center justify-content-between gap-2 border rounded px-2 py-2';
+            row.style.background = '#fbfbff';
+
+            const info = document.createElement('div');
+            info.className = 'd-flex flex-column';
+            const title = document.createElement('span');
+            title.className = 'font-11 fw-semibold text-dark';
+            title.textContent = (subtitle.language_label || subtitle.language_code) + ' (' + subtitle.language_code + ')';
+            const meta = document.createElement('span');
+            meta.className = 'font-10 text-muted';
+            const format = String(subtitle.source_format || 'vtt').toUpperCase();
+            meta.textContent = format + ' \u00b7 ' + formatSubtitleBytes(subtitle.size_bytes)
+                + (subtitle.original_filename ? ' \u00b7 ' + subtitle.original_filename : '');
+            info.appendChild(title);
+            info.appendChild(meta);
+
+            const actions = document.createElement('div');
+            actions.className = 'd-flex align-items-center gap-1 flex-shrink-0';
+            const editBtn = document.createElement('button');
+            editBtn.type = 'button';
+            editBtn.className = 'btn-adm btn-adm-outline btn-sm';
+            editBtn.textContent = 'Edit / Replace';
+            editBtn.addEventListener('click', function () { editSubtitle(subtitle); });
+            const removeBtn = document.createElement('button');
+            removeBtn.type = 'button';
+            removeBtn.className = 'btn-adm btn-adm-outline btn-sm';
+            removeBtn.style.color = '#EF4444';
+            removeBtn.style.borderColor = '#FCA5A5';
+            removeBtn.textContent = 'Remove';
+            removeBtn.addEventListener('click', function () { deleteSubtitle(subtitle); });
+            actions.appendChild(editBtn);
+            actions.appendChild(removeBtn);
+
+            row.appendChild(info);
+            row.appendChild(actions);
+            list.appendChild(row);
+        });
+    }
+    if (empty) empty.classList.toggle('d-none', currentSubtitles.length > 0);
+}
+
+function editSubtitle(subtitle) {
+    const editId = document.getElementById('subtitleEditId');
+    const code = document.getElementById('subtitleLanguageCode');
+    const label = document.getElementById('subtitleLanguageLabel');
+    const file = document.getElementById('subtitleFile');
+    const btn = document.getElementById('btnSaveSubtitle');
+    const cancel = document.getElementById('btnCancelSubtitleEdit');
+    const hint = document.getElementById('subtitleFileHint');
+
+    if (editId) editId.value = String(subtitle.id);
+    if (code) code.value = subtitle.language_code || '';
+    if (label) label.value = subtitle.language_label || '';
+    if (file) {
+        file.value = '';
+        file.required = false;
+    }
+    if (btn) btn.textContent = 'Save changes';
+    if (cancel) cancel.classList.remove('d-none');
+    if (hint) hint.textContent = 'Leave the file empty to edit details only, or choose a new file to replace it.';
+    setSubtitleError('');
+    setSubtitleStatus('');
+    if (code) code.focus();
+}
+
+async function saveSubtitle(event) {
+    event.preventDefault();
+    if (!currentLecture || !currentLecture.id) return;
+
+    const editId = (document.getElementById('subtitleEditId')?.value || '').trim();
+    const code = (document.getElementById('subtitleLanguageCode')?.value || '').trim();
+    const label = (document.getElementById('subtitleLanguageLabel')?.value || '').trim();
+    const fileInput = document.getElementById('subtitleFile');
+    const file = fileInput && fileInput.files ? fileInput.files[0] : null;
+
+    setSubtitleError('');
+    if (!code) { setSubtitleError('Language code is required.'); return; }
+    if (!label) { setSubtitleError('Language label is required.'); return; }
+    if (!editId && !file) { setSubtitleError('Please select a .vtt or .srt subtitle file.'); return; }
+
+    const formData = new FormData();
+    formData.append('language_code', code);
+    formData.append('language_label', label);
+    if (file) formData.append('file', file);
+    if (editId) formData.append('_method', 'PUT');
+
+    const btn = document.getElementById('btnSaveSubtitle');
+    if (btn) btn.disabled = true;
+
+    const url = lectureAdminBase() + encodeURIComponent(currentLecture.id) + '/subtitles' + (editId ? '/' + encodeURIComponent(editId) : '');
+
+    try {
+        const res = await fetch(url, {
+            method: 'POST',
+            headers: {
+                'Accept': 'application/json',
+                'X-CSRF-TOKEN': '{{ csrf_token() }}',
+                'X-Requested-With': 'XMLHttpRequest'
+            },
+            body: formData
+        });
+        let data = {};
+        try { data = await res.json(); } catch (e) {}
+
+        if (!res.ok) {
+            let message = data.message || 'Could not save the subtitle track.';
+            if (data.errors) {
+                const firstKey = Object.keys(data.errors)[0];
+                if (firstKey && data.errors[firstKey] && data.errors[firstKey][0]) {
+                    message = data.errors[firstKey][0];
+                }
+            }
+            setSubtitleError(message);
+            return;
+        }
+
+        currentSubtitles = Array.isArray(data.subtitles) ? data.subtitles.slice() : currentSubtitles;
+        if (currentLecture) currentLecture.subtitles = currentSubtitles;
+        resetSubtitleForm();
+        renderSubtitleSection(currentSubtitles, currentLecture);
+        setSubtitleStatus(editId ? 'Subtitle updated.' : 'Subtitle added.');
+    } catch (e) {
+        setSubtitleError('Network error while saving the subtitle track. Please try again.');
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+}
+
+async function deleteSubtitle(subtitle) {
+    if (!currentLecture || !currentLecture.id || !subtitle || !subtitle.id) return;
+    const name = subtitle.language_label || subtitle.language_code || 'this subtitle';
+    if (!confirm('Remove subtitle track "' + name + '"? Only this subtitle file is deleted.')) return;
+
+    setSubtitleError('');
+    const url = lectureAdminBase() + encodeURIComponent(currentLecture.id) + '/subtitles/' + encodeURIComponent(subtitle.id);
+
+    try {
+        const res = await fetch(url, {
+            method: 'DELETE',
+            headers: {
+                'Accept': 'application/json',
+                'X-CSRF-TOKEN': '{{ csrf_token() }}',
+                'X-Requested-With': 'XMLHttpRequest'
+            }
+        });
+        let data = {};
+        try { data = await res.json(); } catch (e) {}
+        if (!res.ok) {
+            setSubtitleError(data.message || 'Could not remove the subtitle track.');
+            return;
+        }
+        const editId = document.getElementById('subtitleEditId')?.value || '';
+        if (editId && String(editId) === String(subtitle.id)) resetSubtitleForm();
+        currentSubtitles = Array.isArray(data.subtitles) ? data.subtitles.slice() : currentSubtitles.filter(function (s) { return String(s.id) !== String(subtitle.id); });
+        if (currentLecture) currentLecture.subtitles = currentSubtitles;
+        renderSubtitleSection(currentSubtitles, currentLecture);
+        setSubtitleStatus('Subtitle removed.');
+    } catch (e) {
+        setSubtitleError('Network error while removing the subtitle track. Please try again.');
+    }
 }
 
 function startLecturePolling(lectureId) {
@@ -2402,6 +2687,7 @@ async function clearUploadedVideo() {
     if (retryBtn) retryBtn.classList.add('d-none');
     if (saveBtn) saveBtn.disabled = false;
     if (fileInput) fileInput.value = '';
+    renderSubtitleSection([], null);
     setTopicVideoSource('');
 }
 
@@ -2418,6 +2704,7 @@ function onVideoUrlManualInput(val) {
         if (lectureInput) lectureInput.value = '';
         stopLecturePolling();
         currentLecture = null;
+        renderSubtitleSection([], null);
         const processingWrap = document.getElementById('videoProcessingWrapper');
         if (processingWrap) processingWrap.classList.add('d-none');
     }
@@ -2438,6 +2725,7 @@ function uploadVideoFile(file) {
     cancelVideoUpload();
     stopLecturePolling();
     currentLecture = null;
+    renderSubtitleSection([], null);
 
     // 2. Validate type & size against the server upload limit.
     const ext = (file.name.split('.').pop() || '').toLowerCase();

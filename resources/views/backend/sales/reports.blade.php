@@ -63,7 +63,7 @@
 </div>
 
 <div class="row g-3 mb-4">
-    @foreach (['pending' => 'Pending Commissions', 'approved' => 'Approved Commissions', 'paid' => 'Paid Commissions', 'reversed' => 'Reversed Commissions'] as $statusKey => $statusLabel)
+    @foreach (['pending' => 'Pending Commissions', 'approved' => 'Approved Commissions', 'rejected' => 'Rejected Commissions', 'paid' => 'Settled Commissions'] as $statusKey => $statusLabel)
         <div class="col-sm-6 col-xl-3">
             <div class="adm-card h-100"><div class="adm-card-body">
                 <div class="small text-muted">{{ $statusLabel }}</div>
@@ -72,13 +72,6 @@
             </div></div>
         </div>
     @endforeach
-    <div class="col-sm-6 col-xl-3">
-        <div class="adm-card h-100"><div class="adm-card-body">
-            <div class="small text-muted">Post-payout Debits</div>
-            <div class="fw-bold text-dark" style="font-size: 18px;">Rs {{ number_format($postPayoutAdjustments / 100, 2) }}</div>
-            <div class="small text-muted">Reversals after payout, kept separate from payout history</div>
-        </div></div>
-    </div>
 </div>
 
 <div class="row g-4">

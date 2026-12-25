@@ -53,19 +53,22 @@ class LectureStreamService
     }
 
     /**
-     * Enrollment hook. Admins bypass; students need an active enrollment
-     * (lectures without a course only require any active enrollment).
+     * Return the access decision plus the latest expiry timestamp among the
+     * matching active enrollments (null when access does not expire).
+     *
+     * @return array{allowed: bool, expires_at: int|null}
      */
-    protected function userCanAccessCourse(int $userId, ?int $courseId): bool
+    public function courseAccess(int $userId, ?int $courseId): array
     {
+        $denied = ['allowed' => false, 'expires_at' => null];
         $user = User::find($userId);
 
-        if (! $user) {
-            return false;
+        if (! $user || ! $user->isAccountActive()) {
+            return $denied;
         }
 
-        if ($user->role === 'admin') {
-            return true;
+        if ($user->isAdminRole()) {
+            return ['allowed' => true, 'expires_at' => null];
         }
 
         try {
@@ -75,10 +78,30 @@ class LectureStreamService
                 $query->where('course_id', $courseId);
             }
 
-            return $query->exists();
+            $rows = $query->get(['expires_at']);
+            if ($rows->isEmpty()) {
+                return $denied;
+            }
+
+            if ($rows->contains(fn ($row) => $row->expires_at === null)) {
+                return ['allowed' => true, 'expires_at' => null];
+            }
+
+            $latest = $rows->max(fn ($row) => $row->expires_at->getTimestamp());
+
+            return ['allowed' => true, 'expires_at' => (int) $latest];
         } catch (\Throwable $e) {
-            return false;
+            return $denied;
         }
+    }
+
+    /**
+     * Enrollment hook. Admins bypass; students need an active enrollment
+     * (lectures without a course only require any active enrollment).
+     */
+    protected function userCanAccessCourse(int $userId, ?int $courseId): bool
+    {
+        return $this->courseAccess($userId, $courseId)['allowed'];
     }
 
     /**

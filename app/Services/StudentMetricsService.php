@@ -36,7 +36,12 @@ class StudentMetricsService
         $skipped = $attemptQuery ? (int) (clone $attemptQuery)->sum('skipped_count') : 0;
         $answered = $correct + $incorrect;
 
-        $completedLectures = $progressQuery ? (clone $progressQuery)->where('completed', true)->count() : 0;
+        $completedLectures = ($progressQuery && $hasLectures)
+            ? (clone $progressQuery)
+                ->where('completed', true)
+                ->whereHas('lecture', fn ($query) => $query->where('status', 'ready'))
+                ->count()
+            : 0;
         $totalLectures = $hasLectures ? LectureVideo::where('status', 'ready')->count() : 0;
         $syllabus = $totalLectures > 0 ? (int) round(min(100, ($completedLectures / $totalLectures) * 100)) : 0;
 

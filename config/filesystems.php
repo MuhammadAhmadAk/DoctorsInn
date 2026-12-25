@@ -52,6 +52,14 @@ return [
             'throw' => false,
         ],
 
+        // Gated learning documents (e-library resources + course handouts).
+        'learning' => [
+            'driver' => 'local',
+            'root' => storage_path('app/learning'),
+            'visibility' => 'private',
+            'throw' => false,
+        ],
+
         's3' => [
             'driver' => 's3',
             'key' => env('AWS_ACCESS_KEY_ID'),

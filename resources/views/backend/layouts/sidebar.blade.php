@@ -67,6 +67,12 @@
             </a>
         </li>
         <li class="sidebar-item">
+            <a href="{{ route('admin.certificates') }}" class="sidebar-link {{ request()->routeIs('admin.certificates*') ? 'active' : '' }}">
+                <i class="fa-solid fa-certificate"></i>
+                <span>Certificates</span>
+            </a>
+        </li>
+        <li class="sidebar-item">
             <a href="{{ route('admin.reviews') }}" class="sidebar-link {{ request()->routeIs('admin.reviews*') ? 'active' : '' }}">
                 <i class="fa-solid fa-comments"></i>
                 <span>Student Reviews</span>
@@ -128,6 +134,24 @@
         </li>
         @endif
 
+        @if ($canAccess('orders.view'))
+        <li class="sidebar-item">
+            <a href="{{ route('admin.orders') }}" class="sidebar-link {{ request()->routeIs('admin.orders*') ? 'active' : '' }}">
+                <i class="fa-solid fa-receipt"></i>
+                <span>Orders</span>
+            </a>
+        </li>
+        @endif
+
+        @if ($canAccess('announcements.view'))
+        <li class="sidebar-item">
+            <a href="{{ route('admin.announcements') }}" class="sidebar-link {{ request()->routeIs('admin.announcements*') ? 'active' : '' }}">
+                <i class="fa-solid fa-bullhorn"></i>
+                <span>Announcements</span>
+            </a>
+        </li>
+        @endif
+
         @if ($canAccess('sales_agents.view') || $canAccess('coupons.view') || $canAccess('sales_reports.view') || $canAccess('commissions.view'))
         @php
             $salesLanding = $canAccess('sales_agents.view')
@@ -172,6 +196,22 @@
             </a>
         </li>
         @endif
+
+        @if ($canAccess('audit_logs.view'))
+        <li class="sidebar-item">
+            <a href="{{ route('admin.audit-logs') }}" class="sidebar-link {{ request()->routeIs('admin.audit-logs*') ? 'active' : '' }}">
+                <i class="fa-solid fa-clock-rotate-left"></i>
+                <span>Audit Logs</span>
+            </a>
+        </li>
+        @endif
+
+        <li class="sidebar-item">
+            <a href="{{ route('admin.security') }}" class="sidebar-link {{ request()->routeIs('admin.security*') ? 'active' : '' }}">
+                <i class="fa-solid fa-lock"></i>
+                <span>Security &amp; 2FA</span>
+            </a>
+        </li>
 
         <li class="sidebar-item">
             <form method="POST" action="{{ route('admin.logout') }}">

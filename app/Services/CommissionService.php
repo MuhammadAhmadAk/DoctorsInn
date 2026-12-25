@@ -3,7 +3,6 @@
 namespace App\Services;
 
 use App\Models\Commission;
-use App\Models\CommissionAdjustment;
 use App\Models\Order;
 use App\Models\SalesAgent;
 use App\Models\SalesPayout;
@@ -117,61 +116,7 @@ class CommissionService
     }
 
     /**
-     * Reverse a commission without deleting the ledger row or its payout link.
-     * The original status, payout and amounts remain auditable via timestamps
-     * and the reversal reason.
-     */
-    public function reverse(Commission $commission, User $actor, string $reason): Commission
-    {
-        $reason = trim($reason);
-        if ($reason === '') {
-            throw ValidationException::withMessages([
-                'reason' => 'A reversal reason is required.',
-            ]);
-        }
-
-        return DB::transaction(function () use ($commission, $actor, $reason) {
-            $locked = Commission::query()->lockForUpdate()->findOrFail($commission->id);
-
-            if (! in_array($locked->status, [Commission::STATUS_PENDING, Commission::STATUS_APPROVED, Commission::STATUS_PAID], true)) {
-                throw ValidationException::withMessages([
-                    'commission' => 'This commission cannot be reversed from its current status.',
-                ]);
-            }
-
-            $previousStatus = $locked->status;
-
-            $locked->update([
-                'status' => Commission::STATUS_REVERSED,
-                'reversed_from_status' => $previousStatus,
-                'reversed_by' => $actor->id,
-                'reversed_at' => now(),
-                'reversal_reason' => mb_substr($reason, 0, 255),
-            ]);
-
-            // A commission reversed after payout was already paid out in cash.
-            // Keep the original payout untouched and record a separate debit
-            // adjustment so balances and reports reflect the clawback.
-            if ($previousStatus === Commission::STATUS_PAID) {
-                CommissionAdjustment::firstOrCreate(
-                    ['commission_id' => $locked->id],
-                    [
-                        'sales_agent_id' => $locked->sales_agent_id,
-                        'payout_id' => $locked->payout_id,
-                        'type' => CommissionAdjustment::TYPE_DEBIT,
-                        'amount' => $locked->commission_amount,
-                        'reason' => mb_substr($reason, 0, 255),
-                        'created_by' => $actor->id,
-                    ]
-                );
-            }
-
-            return $locked->fresh();
-        });
-    }
-
-    /**
-     * Mark selected approved commissions as paid and record one payout.
+     * Mark selected approved commissions as settled and record one payout.
      *
      * @param  array<int, int>  $commissionIds
      */

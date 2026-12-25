@@ -68,10 +68,31 @@
             </a>
         </li>
 
+        <li>
+            <a href="{{ route('student.certificates.index') }}" class="sidebar-link {{ request()->routeIs('student.certificates*') ? 'active' : '' }}">
+                <span class="nav-ic-wrap"><img src="{{ asset('student/img/icons/document.png') }}" class="nav-ic" alt="" width="20" height="20"></span>
+                <span>Certificates</span>
+            </a>
+        </li>
+
+        <li>
+            <a href="{{ route('student.announcements') }}" class="sidebar-link {{ request()->routeIs('student.announcements*') ? 'active' : '' }}">
+                <span class="nav-ic-wrap"><img src="{{ asset('student/img/icons/mocks.png') }}" class="nav-ic" alt="" width="20" height="20"></span>
+                <span>Announcements</span>
+            </a>
+        </li>
+
         <li class="menu-label">Account &amp; Help</li>
 
         <li>
-            <a href="{{ route('student.settings') }}" class="sidebar-link {{ request()->routeIs('student.settings*') ? 'active' : '' }}">
+            <a href="{{ route('student.orders') }}" class="sidebar-link {{ request()->routeIs('student.orders*') || request()->routeIs('student.receipt*') ? 'active' : '' }}">
+                <span class="nav-ic-wrap"><img src="{{ asset('student/img/icons/document.png') }}" class="nav-ic" alt="" width="20" height="20"></span>
+                <span>Order History</span>
+            </a>
+        </li>
+
+        <li>
+            <a href="{{ route('student.settings') }}" class="sidebar-link {{ request()->routeIs('student.settings*') || request()->routeIs('student.account.*') ? 'active' : '' }}">
                 <span class="nav-ic-wrap"><img src="{{ asset('student/img/icons/profile.png') }}" class="nav-ic" alt="" width="20" height="20"></span>
                 <span>Profile &amp; Settings</span>
             </a>

@@ -5,14 +5,18 @@ namespace App\Http\Controllers\Backend;
 use App\Http\Controllers\Controller;
 use App\Models\Course;
 use App\Models\CourseReview;
+use App\Services\AuditLogger;
 use App\Services\PermissionService;
 use App\Services\SiteContentService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class AdminReviewController extends Controller
 {
-    public function __construct(protected PermissionService $rbac)
-    {
+    public function __construct(
+        protected PermissionService $rbac,
+        protected AuditLogger $audit
+    ) {
     }
 
     public function index(Request $request)
@@ -90,9 +94,24 @@ class AdminReviewController extends Controller
         abort_unless($this->rbac->canAccessCourseRecord($review), 403, 'You do not have access to this review.');
 
         $newStatus = $review->status === 'approved' ? 'rejected' : 'approved';
-        $review->update(['status' => $newStatus]);
 
-        $this->recalculateCourseRating($review->course);
+        DB::transaction(function () use ($review, $newStatus) {
+            $before = [
+                'status' => $review->status,
+                'course_id' => $review->course_id,
+                'rating' => (int) $review->rating,
+            ];
+
+            $review->update(['status' => $newStatus]);
+            $this->recalculateCourseRating($review->course);
+
+            $this->audit->record('review.status_changed', $review, $before, [
+                'status' => $newStatus,
+                'course_id' => $review->course_id,
+                'rating' => (int) $review->rating,
+            ]);
+        });
+
         SiteContentService::flushCache();
 
         return redirect()->back()->with('success', "Review marked as {$newStatus}.");
@@ -103,11 +122,26 @@ class AdminReviewController extends Controller
         abort_unless($this->rbac->canAccessCourseRecord($review), 403, 'You do not have access to this review.');
 
         $course = $review->course;
-        $review->delete();
 
-        if ($course) {
-            $this->recalculateCourseRating($course);
-        }
+        DB::transaction(function () use ($review, $course) {
+            $before = [
+                'status' => $review->status,
+                'course_id' => $review->course_id,
+                'rating' => (int) $review->rating,
+                'name' => $review->name,
+            ];
+
+            $review->delete();
+
+            if ($course) {
+                $this->recalculateCourseRating($course);
+            }
+
+            $this->audit->record('review.deleted', ['type' => 'CourseReview', 'id' => $review->id], $before, [
+                'course_id' => $review->course_id,
+            ]);
+        });
+
         SiteContentService::flushCache();
 
         return redirect()->back()->with('success', 'Review deleted successfully.');

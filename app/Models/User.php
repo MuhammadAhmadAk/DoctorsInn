@@ -27,6 +27,8 @@ class User extends Authenticatable
         'permission_denies',
         'data_scope',
         'is_active',
+        'session_epoch',
+        'deleted_at',
         'target_exam',
         'avatar',
         'password',
@@ -53,6 +55,8 @@ class User extends Authenticatable
         'permissions' => 'array',
         'permission_denies' => 'array',
         'is_active' => 'boolean',
+        'session_epoch' => 'integer',
+        'deleted_at' => 'datetime',
         'last_login_at' => 'datetime',
     ];
 
@@ -71,9 +75,29 @@ class User extends Authenticatable
         return $this->hasMany(Order::class);
     }
 
+    public function certificates()
+    {
+        return $this->hasMany(\App\Models\Certificate::class);
+    }
+
     public function salesAgent()
     {
         return $this->hasOne(\App\Models\SalesAgent::class);
+    }
+
+    public function twoFactorCredential()
+    {
+        return $this->hasOne(\App\Models\AdminTwoFactorCredential::class);
+    }
+
+    public function isDeletedAccount(): bool
+    {
+        return $this->deleted_at !== null;
+    }
+
+    public function isAccountActive(): bool
+    {
+        return $this->is_active !== false && ! $this->isDeletedAccount();
     }
 
     public function isStaff(): bool
@@ -81,9 +105,18 @@ class User extends Authenticatable
         return app(\App\Services\PermissionService::class)->isActiveStaffRole($this->role);
     }
 
+    public function isAdminRole(): bool
+    {
+        return app(\App\Services\PermissionService::class)->isAdminRole($this->role);
+    }
+
     public function hasAccessToCourse($courseId): bool
     {
-        if ($this->role === 'admin') {
+        if (! $this->isAccountActive()) {
+            return false;
+        }
+
+        if ($this->isAdminRole()) {
             return true;
         }
 
@@ -91,6 +124,30 @@ class User extends Authenticatable
             ->active()
             ->where('course_id', $courseId)
             ->exists();
+    }
+
+    /**
+     * Mock tests and e-library resources remain open to students who have
+     * never enrolled, preserving the legacy open-access behavior, but any
+     * student with an enrollment history must hold a currently active one.
+     */
+    public function hasLearningAccess(): bool
+    {
+        if (! $this->isAccountActive()) {
+            return false;
+        }
+
+        if ($this->isAdminRole()) {
+            return true;
+        }
+
+        $enrollments = $this->enrollments();
+
+        if (! (clone $enrollments)->exists()) {
+            return true;
+        }
+
+        return $enrollments->active()->exists();
     }
 
     /**

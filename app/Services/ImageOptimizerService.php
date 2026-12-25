@@ -37,7 +37,20 @@ class ImageOptimizerService
             mkdir($targetDir, 0755, true);
         }
 
-        $ext = strtolower($file->getClientOriginalExtension() ?: ($file->guessExtension() ?: 'jpg'));
+        $allowedExtensions = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'avif'];
+        $ext = strtolower($file->getClientOriginalExtension() ?: '');
+        if ($ext === 'svg' || self::looksLikeSvg($file->getRealPath())) {
+            return null;
+        }
+        if (! in_array($ext, $allowedExtensions, true)) {
+            $guessed = strtolower((string) ($file->guessExtension() ?: ''));
+            if (in_array($guessed, $allowedExtensions, true)) {
+                $ext = $guessed;
+            } else {
+                $detected = self::extensionFromImageContent($file->getRealPath());
+                $ext = $detected ?: 'jpg';
+            }
+        }
         $safeBase = Str::slug(pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME)) ?: 'media';
         $uniquePrefix = $safeBase . '-' . time() . '-' . Str::random(5);
 
@@ -53,13 +66,6 @@ class ImageOptimizerService
         );
 
         $sourcePath = $file->getRealPath();
-
-        if ($ext === 'svg' && $sourcePath) {
-            $svgFilename = $uniquePrefix . '.svg';
-            if (self::storeOptimizedSvg($sourcePath, $targetDir . DIRECTORY_SEPARATOR . $svgFilename)) {
-                return 'uploads/' . $cleanSubfolder . '/' . $svgFilename;
-            }
-        }
 
         if ($sourcePath && self::shouldOptimizeRaster($sourcePath, $ext)) {
             $webpFilename = $uniquePrefix . '.webp';
@@ -95,32 +101,59 @@ class ImageOptimizerService
     }
 
     /**
-     * Strip redundant XML comments and editor whitespace from uploaded SVG assets.
+     * Derive a safe extension from verified image bytes when the client name or MIME is untrusted.
      */
-    private static function storeOptimizedSvg(string $sourcePath, string $destPath): bool
+    private static function extensionFromImageContent(?string $sourcePath): ?string
     {
-        $raw = @file_get_contents($sourcePath);
-        if ($raw === false || stripos($raw, '<svg') === false) {
-            return false;
+        if (! $sourcePath || ! is_file($sourcePath)) {
+            return null;
         }
 
-        $cleaned = preg_replace('/<!--[\s\S]*?-->/', '', $raw) ?? $raw;
-        $cleaned = preg_replace('/\s{2,}/', ' ', $cleaned) ?? $cleaned;
-        $cleaned = preg_replace('/>\s+</', '><', $cleaned) ?? $cleaned;
-        $cleaned = trim($cleaned);
+        $info = @getimagesize($sourcePath);
+        if (! is_array($info) || empty($info[2])) {
+            return null;
+        }
 
-        return @file_put_contents($destPath, strlen($cleaned) < strlen($raw) ? $cleaned : $raw) !== false;
+        $map = [
+            IMAGETYPE_JPEG => 'jpg',
+            IMAGETYPE_PNG => 'png',
+            IMAGETYPE_GIF => 'gif',
+            IMAGETYPE_WEBP => 'webp',
+            IMAGETYPE_BMP => 'bmp',
+        ];
+        if (defined('IMAGETYPE_AVIF')) {
+            $map[IMAGETYPE_AVIF] = 'avif';
+        }
+
+        return $map[(int) $info[2]] ?? null;
     }
 
     /**
-     * Skip SVG vectors and animated GIFs so vector crispness or frame animations stay intact.
+     * SVG uploads are rejected because active content (scripts, event handlers,
+     * foreignObject, external references) can execute in the site origin.
      */
-    private static function shouldOptimizeRaster(string $path, string $ext): bool
+    private static function looksLikeSvg(?string $sourcePath): bool
     {
-        if ($ext === 'svg') {
+        if (! $sourcePath || ! is_file($sourcePath)) {
             return false;
         }
 
+        $head = @file_get_contents($sourcePath, false, null, 0, 2048);
+        if ($head === false) {
+            return false;
+        }
+
+        $normalized = strtolower($head);
+
+        return str_contains($normalized, '<svg')
+            || (str_contains($normalized, '<?xml') && str_contains($normalized, 'svg'));
+    }
+
+    /**
+     * Skip animated GIFs so frame animations stay intact.
+     */
+    private static function shouldOptimizeRaster(string $path, string $ext): bool
+    {
         if ($ext === 'gif' && self::isAnimatedGif($path)) {
             return false;
         }

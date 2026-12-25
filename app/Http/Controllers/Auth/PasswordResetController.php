@@ -9,6 +9,7 @@ use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Schema;
 
@@ -29,34 +30,32 @@ class PasswordResetController extends Controller
 
         $email = strtolower(trim($request->email));
         $user = User::whereRaw('LOWER(email) = ?', [$email])->first();
+        $eligible = $user
+            && ($user->role !== 'student' || $user->isAccountActive())
+            && Schema::hasTable('password_reset_tokens');
 
-        if (! $user) {
-            return back()->withInput()->with('error', 'No account was found with this email address.');
+        $code = null;
+        if ($eligible) {
+            $code = (string) random_int(100000, 999999);
+
+            DB::table('password_reset_tokens')->updateOrInsert(
+                ['email' => $email],
+                ['token' => Hash::make($code), 'created_at' => now()]
+            );
+
+            $this->sendResetMail($user, $code);
         }
-
-        if (! Schema::hasTable('password_reset_tokens')) {
-            return back()->withInput()->with('error', 'Password reset is temporarily unavailable. Please try again later.');
-        }
-
-        $code = (string) random_int(100000, 999999);
-
-        DB::table('password_reset_tokens')->updateOrInsert(
-            ['email' => $email],
-            ['token' => Hash::make($code), 'created_at' => now()]
-        );
-
-        $delivered = $this->sendResetMail($user, $code);
 
         $request->session()->put('password_reset_email', $email);
-        $request->session()->put('password_reset_google', $user->google_id && empty($user->password));
+        $request->session()->put('password_reset_google', $eligible && $user->google_id && empty($user->password));
         $request->session()->forget('password_reset_verified');
 
         $redirect = redirect()->route('verify-code')
-            ->with('success', 'A 6-digit verification code has been generated for ' . $email . '.');
+            ->with('success', 'If an account exists for this email, a 6-digit verification code has been sent. Please check your inbox.');
 
-        if (! $delivered) {
-            // Dev mailers (mailpit/log) never reach a real inbox, so surface the
-            // code on screen instead of leaving the flow unusable.
+        if ($code !== null
+            && config('app.password_reset_show_dev_code', false)
+            && ! app()->environment('production')) {
             $redirect->with('dev_code', $code);
         }
 
@@ -89,19 +88,17 @@ class PasswordResetController extends Controller
 
         $row = DB::table('password_reset_tokens')->where('email', $email)->first();
         if (! $row) {
-            return redirect()->route('forgot-password')
-                ->with('error', 'No reset request is pending for this email. Please request a new code.');
+            return back()->with('error', 'The verification code is invalid or has expired. Please request a new code.');
         }
 
         if (Carbon::parse($row->created_at)->addMinutes(self::CODE_TTL_MINUTES)->isPast()) {
             DB::table('password_reset_tokens')->where('email', $email)->delete();
 
-            return redirect()->route('forgot-password')
-                ->with('error', 'This code has expired. Please request a new one.');
+            return back()->with('error', 'The verification code is invalid or has expired. Please request a new code.');
         }
 
         if (! Hash::check($request->code, $row->token)) {
-            return back()->with('error', 'The verification code you entered is incorrect.');
+            return back()->with('error', 'The verification code is invalid or has expired. Please request a new code.');
         }
 
         $request->session()->put('password_reset_verified', true);
@@ -143,9 +140,12 @@ class PasswordResetController extends Controller
         }
 
         $user = User::whereRaw('LOWER(email) = ?', [$email])->first();
-        if (! $user) {
+        if (! $user || ($user->role === 'student' && ! $user->isAccountActive())) {
+            DB::table('password_reset_tokens')->where('email', $email)->delete();
+            $request->session()->forget(['password_reset_email', 'password_reset_verified', 'password_reset_google']);
+
             return redirect()->route('forgot-password')
-                ->with('error', 'No account was found with this email address.');
+                ->with('error', 'This reset request is no longer valid. Please request a new code.');
         }
 
         $user->password = Hash::make($request->password);
@@ -163,7 +163,9 @@ class PasswordResetController extends Controller
         try {
             Mail::to($user->email)->send(new PasswordResetCodeMail($user, $code));
         } catch (\Throwable $e) {
-            report($e);
+            Log::warning('Password reset email could not be delivered.', [
+                'error' => get_class($e),
+            ]);
 
             return false;
         }

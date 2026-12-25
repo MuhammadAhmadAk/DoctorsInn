@@ -54,6 +54,11 @@ class LectureVideo extends Model
         return $this->hasMany(LectureProgress::class);
     }
 
+    public function subtitles(): HasMany
+    {
+        return $this->hasMany(LectureSubtitle::class)->orderBy('language_label');
+    }
+
     public function getIsReadyAttribute(): bool
     {
         return $this->status === 'ready';

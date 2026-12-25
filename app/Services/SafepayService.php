@@ -114,7 +114,8 @@ class SafepayService
             'state' => data_get($trackerData, 'state'),
             'amount' => data_get($data, 'purchase_totals.quote_amount.amount')
                 ?? data_get($data, 'purchase_totals.base_amount.amount'),
-            'currency' => data_get($data, 'purchase_totals.quote_amount.currency'),
+            'currency' => data_get($data, 'purchase_totals.quote_amount.currency')
+                ?? data_get($data, 'purchase_totals.base_amount.currency'),
             'raw' => $data,
         ];
     }
