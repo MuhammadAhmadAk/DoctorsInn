@@ -4,7 +4,9 @@ namespace App\Http\Controllers\Backend;
 
 use App\Http\Controllers\Controller;
 use App\Jobs\ProcessLectureVideoJob;
+use App\Models\Course;
 use App\Models\LectureVideo;
+use App\Services\PermissionService;
 use App\Services\VideoProcessingService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -16,6 +18,10 @@ use Throwable;
 
 class AdminLectureController extends Controller
 {
+    public function __construct(protected PermissionService $rbac)
+    {
+    }
+
     public function store(Request $request): JsonResponse
     {
         $maxKb = $this->maxUploadKb();
@@ -35,6 +41,16 @@ class AdminLectureController extends Controller
             return response()->json(['message' => 'Unsupported video format.'], 422);
         }
 
+        $courseId = $data['course_id'] ?? null;
+        if ($courseId) {
+            $course = Course::find($courseId);
+            if (! $course || ! $this->rbac->canAccessRecord($course)) {
+                return response()->json(['message' => 'You do not have access to this course.'], 403);
+            }
+        }
+
+        $actor = $this->rbac->actingAdmin();
+
         $title = trim((string) ($data['title'] ?? ''));
         if ($title === '') {
             $title = Str::limit(pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME), 190, '');
@@ -44,8 +60,9 @@ class AdminLectureController extends Controller
         $file->storeAs('originals', basename($storedName), ['disk' => LectureVideo::diskName()]);
 
         $video = LectureVideo::create([
-            'course_id' => $data['course_id'] ?? null,
+            'course_id' => $courseId,
             'topic_id' => $data['topic_id'] ?? null,
+            'created_by' => $actor?->id,
             'title' => $title,
             'original_filename' => Str::limit($file->getClientOriginalName(), 255, ''),
             'original_path' => $storedName,
@@ -84,6 +101,8 @@ class AdminLectureController extends Controller
 
     public function status(LectureVideo $video): JsonResponse
     {
+        abort_unless($this->canAccessLecture($video), 403, 'You do not have access to this lecture.');
+
         return response()
             ->json($this->serialize($video->fresh()))
             ->header('Cache-Control', 'no-store, max-age=0');
@@ -91,6 +110,8 @@ class AdminLectureController extends Controller
 
     public function retry(LectureVideo $video): JsonResponse
     {
+        abort_unless($this->canAccessLecture($video), 403, 'You do not have access to this lecture.');
+
         $binaries = app(VideoProcessingService::class)->binaryStatus();
         if (! $binaries['ffmpeg'] || ! $binaries['ffprobe']) {
             return response()->json([
@@ -120,6 +141,8 @@ class AdminLectureController extends Controller
 
     public function destroy(LectureVideo $video): JsonResponse
     {
+        abort_unless($this->canAccessLecture($video), 403, 'You do not have access to this lecture.');
+
         try {
             $disk = Storage::disk(LectureVideo::diskName());
 
@@ -156,6 +179,24 @@ class AdminLectureController extends Controller
                 'message' => 'Failed to delete lecture: ' . $e->getMessage(),
             ], 500);
         }
+    }
+
+    protected function canAccessLecture(LectureVideo $video): bool
+    {
+        $actor = $this->rbac->actingAdmin();
+        if (! $actor) {
+            return false;
+        }
+
+        if ($this->rbac->hasFullDataScope($actor)) {
+            return true;
+        }
+
+        if ($this->rbac->canAccessRecord($video, $actor)) {
+            return true;
+        }
+
+        return $video->course ? $this->rbac->canAccessRecord($video->course, $actor) : false;
     }
 
     /**

@@ -1,7 +1,10 @@
 @php
     $navAdmin = session('admin_user', []);
-    $navIsAdmin = ($navAdmin['role_key'] ?? 'admin') === 'admin';
-    $navCanCourses = $navIsAdmin || in_array('courses', (array) ($navAdmin['permissions'] ?? []), true);
+    $navIsSuper = ! empty($navAdmin['is_super_admin']) || ($navAdmin['role_key'] ?? '') === 'super_admin';
+    $navPermissions = app(\App\Services\PermissionService::class)->expand((array) ($navAdmin['permissions'] ?? []));
+    $navCan = fn (string $permission) => $navIsSuper || in_array($permission, $navPermissions, true);
+    $navCanCourses = $navCan('courses.create');
+    $navCanSettings = $navCan('settings.view');
 @endphp
 
 <header class="admin-navbar">
@@ -46,12 +49,14 @@
                     <div class="fw-semibold text-dark">{{ session('admin_user.name', 'Dr. M. Ahmad') }}</div>
                     <div class="text-muted font-11">{{ session('admin_user.email', 'admin@doctorsinn.pk') }}</div>
                 </li>
+                @if ($navCanSettings)
                 <li>
                     <a class="dropdown-item py-2 d-flex align-items-center gap-2" href="{{ route('admin.settings') }}">
                         <i class="fa-solid fa-sliders text-muted font-12" style="width: 16px;"></i>
                         <span>Settings</span>
                     </a>
                 </li>
+                @endif
                 <li>
                     <a class="dropdown-item py-2 d-flex align-items-center gap-2" href="{{ route('home') }}" target="_blank">
                         <i class="fa-solid fa-globe text-muted font-12" style="width: 16px;"></i>
@@ -60,10 +65,13 @@
                 </li>
                 <li><hr class="dropdown-divider my-1"></li>
                 <li>
-                    <a class="dropdown-item py-2 text-danger d-flex align-items-center gap-2" href="{{ route('admin.logout') }}">
-                        <i class="fa-solid fa-arrow-right-from-bracket font-12" style="width: 16px;"></i>
-                        <span>Sign Out</span>
-                    </a>
+                    <form method="POST" action="{{ route('admin.logout') }}">
+                        @csrf
+                        <button type="submit" class="dropdown-item py-2 text-danger d-flex align-items-center gap-2 border-0 bg-transparent w-100 text-start">
+                            <i class="fa-solid fa-arrow-right-from-bracket font-12" style="width: 16px;"></i>
+                            <span>Sign Out</span>
+                        </button>
+                    </form>
                 </li>
             </ul>
         </div>

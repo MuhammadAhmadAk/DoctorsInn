@@ -8,15 +8,26 @@
     </div>
 
     @php
-        $navCoursesCount = count(\App\Services\SiteContentService::getAllCourses());
-        $navTestsCount = count(\App\Services\SiteContentService::getAllTests());
-        $navElibraryCount = count(\App\Services\SiteContentService::getAllResources());
-        $navBlogsCount = count(\App\Services\SiteContentService::getAllBlogs());
-
         $adminSession = session('admin_user', []);
-        $isAdminRole = ($adminSession['role_key'] ?? 'admin') === 'admin';
-        $canAccess = fn (string $permission) => $isAdminRole
-            || in_array($permission, (array) ($adminSession['permissions'] ?? []), true);
+        $rbacService = app(\App\Services\PermissionService::class);
+        $isSuperAdminSession = ! empty($adminSession['is_super_admin']) || ($adminSession['role_key'] ?? '') === 'super_admin';
+        $adminEffectivePermissions = $rbacService->expand((array) ($adminSession['permissions'] ?? []));
+        $canAccess = fn (string $permission) => $isSuperAdminSession
+            || in_array($permission, $adminEffectivePermissions, true);
+        $adminActor = $rbacService->actingAdmin();
+        $scopedContentCount = function ($query) use ($rbacService, $adminActor) {
+            if (! $adminActor) {
+                return 0;
+            }
+            $rbacService->scopeQuery($query, $adminActor);
+
+            return (int) $query->count();
+        };
+        $navCoursesCount = 0;
+        $navTestsCount = 0;
+        $navElibraryCount = 0;
+        $navBlogsCount = 0;
+        $navReviewsCount = 0;
     @endphp
 
     <!-- Clean Minimal Navigation Menu -->
@@ -28,7 +39,7 @@
             </a>
         </li>
 
-        @if ($canAccess('cms'))
+        @if ($canAccess('cms.view'))
         <li class="sidebar-item">
             <a href="{{ route('admin.cms') }}" class="sidebar-link {{ request()->routeIs('admin.cms*') ? 'active' : '' }}">
                 <i class="fa-solid fa-pen-ruler"></i>
@@ -37,7 +48,17 @@
         </li>
         @endif
 
-        @if ($canAccess('courses'))
+        @if ($canAccess('courses.view'))
+        @php
+            $navCoursesCount = $scopedContentCount(\App\Models\Course::query());
+            $navReviewsCount = $adminActor
+                ? (int) \App\Models\CourseReview::query()
+                    ->whereHas('course', function ($courseQuery) use ($rbacService, $adminActor) {
+                        $rbacService->scopeQuery($courseQuery, $adminActor);
+                    })
+                    ->count()
+                : 0;
+        @endphp
         <li class="sidebar-item">
             <a href="{{ route('admin.courses') }}" class="sidebar-link {{ request()->routeIs('admin.courses*') ? 'active' : '' }}">
                 <i class="fa-solid fa-graduation-cap"></i>
@@ -49,7 +70,6 @@
             <a href="{{ route('admin.reviews') }}" class="sidebar-link {{ request()->routeIs('admin.reviews*') ? 'active' : '' }}">
                 <i class="fa-solid fa-comments"></i>
                 <span>Student Reviews</span>
-                @php $navReviewsCount = \App\Models\CourseReview::count(); @endphp
                 @if($navReviewsCount > 0)
                     <span class="badge-count">{{ $navReviewsCount }}</span>
                 @endif
@@ -57,7 +77,8 @@
         </li>
         @endif
 
-        @if ($canAccess('tests'))
+        @if ($canAccess('tests.view'))
+        @php $navTestsCount = $scopedContentCount(\App\Models\MockTest::query()->where('is_active', true)); @endphp
         <li class="sidebar-item">
             <a href="{{ route('admin.tests') }}" class="sidebar-link {{ request()->routeIs('admin.tests*') ? 'active' : '' }}">
                 <i class="fa-solid fa-clipboard-check"></i>
@@ -67,7 +88,8 @@
         </li>
         @endif
 
-        @if ($canAccess('library'))
+        @if ($canAccess('library.view'))
+        @php $navElibraryCount = $scopedContentCount(\App\Models\ElibraryResource::query()->where('is_active', true)); @endphp
         <li class="sidebar-item">
             <a href="{{ route('admin.elibrary') }}" class="sidebar-link {{ request()->routeIs('admin.elibrary*') ? 'active' : '' }}">
                 <i class="fa-solid fa-book-bookmark"></i>
@@ -77,7 +99,8 @@
         </li>
         @endif
 
-        @if ($canAccess('blogs'))
+        @if ($canAccess('blogs.view'))
+        @php $navBlogsCount = $scopedContentCount(\App\Models\Blog::query()->where('is_published', true)); @endphp
         <li class="sidebar-item">
             <a href="{{ route('admin.blogs') }}" class="sidebar-link {{ request()->routeIs('admin.blogs*') ? 'active' : '' }}">
                 <i class="fa-solid fa-newspaper"></i>
@@ -87,7 +110,7 @@
         </li>
         @endif
 
-        @if ($canAccess('students'))
+        @if ($canAccess('students.view'))
         <li class="sidebar-item">
             <a href="{{ route('admin.students') }}" class="sidebar-link {{ request()->routeIs('admin.students*') ? 'active' : '' }}">
                 <i class="fa-solid fa-user-graduate"></i>
@@ -96,7 +119,7 @@
         </li>
         @endif
 
-        @if ($canAccess('enrollments'))
+        @if ($canAccess('enrollments.view'))
         <li class="sidebar-item">
             <a href="{{ route('admin.enrollments') }}" class="sidebar-link {{ request()->routeIs('admin.enrollments*') ? 'active' : '' }}">
                 <i class="fa-solid fa-credit-card"></i>
@@ -105,16 +128,43 @@
         </li>
         @endif
 
-        @if ($canAccess('staff'))
+        @if ($canAccess('sales_agents.view') || $canAccess('coupons.view') || $canAccess('sales_reports.view') || $canAccess('commissions.view'))
+        @php
+            $salesLanding = $canAccess('sales_agents.view')
+                ? route('admin.sales.index')
+                : ($canAccess('coupons.view')
+                    ? route('admin.sales.coupons')
+                    : ($canAccess('sales_reports.view')
+                        ? route('admin.sales.reports')
+                        : route('admin.sales.commissions')));
+        @endphp
         <li class="sidebar-item">
-            <a href="{{ route('admin.staff') }}" class="sidebar-link {{ request()->routeIs('admin.staff*') ? 'active' : '' }}">
+            <a href="{{ $salesLanding }}" class="sidebar-link {{ request()->routeIs('admin.sales*') ? 'active' : '' }}">
+                <i class="fa-solid fa-handshake"></i>
+                <span>Sales &amp; Agents</span>
+            </a>
+        </li>
+        @endif
+
+        @if ($canAccess('staff.view'))
+        <li class="sidebar-item">
+            <a href="{{ route('admin.staff') }}" class="sidebar-link {{ request()->routeIs('admin.staff') ? 'active' : '' }}">
                 <i class="fa-solid fa-user-shield"></i>
                 <span>Staff Access</span>
             </a>
         </li>
         @endif
 
-        @if ($canAccess('settings'))
+        @if ($canAccess('roles.view'))
+        <li class="sidebar-item">
+            <a href="{{ route('admin.roles') }}" class="sidebar-link {{ request()->routeIs('admin.roles*') ? 'active' : '' }}">
+                <i class="fa-solid fa-user-lock"></i>
+                <span>Roles &amp; Permissions</span>
+            </a>
+        </li>
+        @endif
+
+        @if ($canAccess('settings.view'))
         <li class="sidebar-item mt-2 pt-2 border-top border-secondary border-opacity-10">
             <a href="{{ route('admin.settings') }}" class="sidebar-link {{ request()->routeIs('admin.settings*') ? 'active' : '' }}">
                 <i class="fa-solid fa-sliders"></i>
@@ -124,10 +174,13 @@
         @endif
 
         <li class="sidebar-item">
-            <a href="{{ route('admin.logout') }}" class="sidebar-link text-danger text-opacity-75">
-                <i class="fa-solid fa-arrow-right-from-bracket"></i>
-                <span>Sign Out</span>
-            </a>
+            <form method="POST" action="{{ route('admin.logout') }}">
+                @csrf
+                <button type="submit" class="sidebar-link text-danger text-opacity-75 border-0 bg-transparent w-100 text-start">
+                    <i class="fa-solid fa-arrow-right-from-bracket"></i>
+                    <span>Sign Out</span>
+                </button>
+            </form>
         </li>
     </ul>
 

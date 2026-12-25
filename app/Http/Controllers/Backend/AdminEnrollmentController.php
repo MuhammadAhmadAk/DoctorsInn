@@ -8,12 +8,15 @@ use App\Models\Enrollment;
 use App\Models\Order;
 use App\Models\User;
 use App\Services\EnrollmentService;
+use App\Services\PermissionService;
 use Illuminate\Http\Request;
 
 class AdminEnrollmentController extends Controller
 {
-    public function __construct(protected EnrollmentService $enrollments)
-    {
+    public function __construct(
+        protected EnrollmentService $enrollments,
+        protected PermissionService $rbac
+    ) {
     }
 
     public function index(Request $request)
@@ -23,7 +26,20 @@ class AdminEnrollmentController extends Controller
             ? $request->query('status')
             : '';
 
-        $query = Enrollment::query()->with(['user', 'course', 'order'])->latest('enrolled_at');
+        $actor = $this->rbac->actingAdmin();
+        $canSeeAll = $actor && $this->rbac->hasFullDataScope($actor);
+        $courseScope = function ($courseQuery) use ($actor) {
+            $this->rbac->scopeQuery($courseQuery, $actor);
+        };
+
+        $enrollmentBase = Enrollment::query();
+        $orderBase = Order::query();
+        if (! $canSeeAll) {
+            $enrollmentBase->whereHas('course', $courseScope);
+            $orderBase->whereHas('course', $courseScope);
+        }
+
+        $query = (clone $enrollmentBase)->with(['user', 'course', 'order'])->latest('enrolled_at');
 
         if ($search !== '') {
             $query->where(function ($q) use ($search) {
@@ -45,18 +61,21 @@ class AdminEnrollmentController extends Controller
         $enrollments = $query->paginate(15)->withQueryString();
 
         $stats = [
-            'active' => Enrollment::active()->count(),
-            'revoked' => Enrollment::where('status', Enrollment::STATUS_REVOKED)->count(),
-            'paid_total' => (int) Order::where('status', Order::STATUS_PAID)->sum('amount'),
-            'pending_orders' => Order::where('status', Order::STATUS_PENDING)->count(),
+            'active' => (clone $enrollmentBase)->active()->count(),
+            'revoked' => (clone $enrollmentBase)->where('status', Enrollment::STATUS_REVOKED)->count(),
+            'paid_total' => (int) (clone $orderBase)->where('status', Order::STATUS_PAID)->sum('amount'),
+            'pending_orders' => (clone $orderBase)->where('status', Order::STATUS_PENDING)->count(),
         ];
 
-        $orders = Order::query()->with(['user', 'course'])->latest()->limit(12)->get();
+        $orders = (clone $orderBase)->with(['user', 'course'])->latest()->limit(12)->get();
 
-        $courses = Course::query()
+        $coursesQuery = Course::query()
             ->where('is_active', true)
-            ->orderBy('title')
-            ->get(['id', 'title', 'price']);
+            ->orderBy('title');
+        if (! $canSeeAll) {
+            $this->rbac->scopeQuery($coursesQuery, $actor);
+        }
+        $courses = $coursesQuery->get(['id', 'title', 'price']);
 
         return view('backend.enrollments.index', compact(
             'enrollments',
@@ -83,6 +102,7 @@ class AdminEnrollmentController extends Controller
         }
 
         $course = Course::findOrFail($data['course_id']);
+        abort_unless($this->rbac->canAccessRecord($course), 403, 'You do not have access to this course.');
 
         if ($user->hasAccessToCourse($course->id)) {
             return back()->with('warning', $user->name . ' already has active access to ' . $course->title . '.');
@@ -95,6 +115,9 @@ class AdminEnrollmentController extends Controller
 
     public function revoke(Enrollment $enrollment)
     {
+        $enrollment->loadMissing('course');
+        abort_unless($this->rbac->canAccessCourseRecord($enrollment), 403, 'You do not have access to this enrollment.');
+
         if (! $enrollment->isActive()) {
             return back()->with('warning', 'This enrollment is already inactive.');
         }
@@ -106,6 +129,9 @@ class AdminEnrollmentController extends Controller
 
     public function restore(Enrollment $enrollment)
     {
+        $enrollment->loadMissing(['user', 'course']);
+        abort_unless($this->rbac->canAccessCourseRecord($enrollment), 403, 'You do not have access to this enrollment.');
+
         $user = $enrollment->user;
         $course = $enrollment->course;
 

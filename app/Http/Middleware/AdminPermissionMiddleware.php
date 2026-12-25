@@ -8,7 +8,8 @@ use Illuminate\Http\Request;
 class AdminPermissionMiddleware
 {
     /**
-     * Allow admins through, and staff only for granted sections.
+     * Allow Super Admin through, and staff only for granted permissions.
+     * Multiple alternatives may be passed using a pipe: "courses.create|courses.edit".
      */
     public function handle(Request $request, Closure $next, string $permission)
     {
@@ -18,18 +19,27 @@ class AdminPermissionMiddleware
             return redirect()->route('admin.login');
         }
 
-        if (($admin['role_key'] ?? 'admin') === 'admin') {
+        if (($admin['role_key'] ?? '') === 'super_admin' || ! empty($admin['is_super_admin'])) {
             return $next($request);
         }
 
         $permissions = (array) ($admin['permissions'] ?? []);
+        $required = array_filter(explode('|', $permission), fn ($item) => $item !== '');
 
-        if (in_array($permission, $permissions, true)) {
+        $allowed = false;
+        foreach ($required as $item) {
+            if (in_array($item, $permissions, true)) {
+                $allowed = true;
+                break;
+            }
+        }
+
+        if ($allowed) {
             return $next($request);
         }
 
         if ($request->expectsJson()) {
-            abort(403);
+            abort(403, 'Your staff account is not authorized for this action.');
         }
 
         return redirect()->route('admin.dashboard')

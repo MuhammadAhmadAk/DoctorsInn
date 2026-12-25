@@ -12,7 +12,7 @@ class Blog extends Model
     protected $fillable = [
         'slug', 'title', 'category', 'short_description', 'content', 'image',
         'author', 'tags', 'read_time', 'date_day', 'date_month', 'date_year',
-        'is_published', 'sort_order',
+        'is_published', 'sort_order', 'created_by',
     ];
 
     protected $casts = [

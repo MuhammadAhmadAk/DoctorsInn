@@ -12,6 +12,7 @@ class LectureVideo extends Model
     protected $fillable = [
         'course_id',
         'topic_id',
+        'created_by',
         'title',
         'original_filename',
         'original_path',

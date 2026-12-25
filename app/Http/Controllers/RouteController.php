@@ -148,33 +148,50 @@ class RouteController extends Controller
 
     public function Frontend_DownloadResource($slug)
     {
-        if (! auth()->check() && ! session()->has('admin_user')) {
+        $hasAdminSession = session()->has('admin_user');
+        $rbac = null;
+        $admin = null;
+
+        if ($hasAdminSession) {
+            $rbac = app(\App\Services\PermissionService::class);
+            $rbac->flushCache();
+            $admin = $rbac->actingAdmin();
+            $adminAllowed = $admin && $rbac->isActiveStaff($admin) && $rbac->can($admin, 'library.view');
+            if (! $adminAllowed) {
+                abort(403, 'Your staff account is not authorized to download library resources.');
+            }
+        } elseif (! auth()->check()) {
             return redirect()->route('login', ['redirect' => route('e-library.download', $slug)])
                 ->with('warning', 'Please log in to your student account to download this resource.');
         }
 
-        $resources = SiteContentService::getAllResources();
-        $found = null;
-        foreach ($resources as $res) {
-            if ($res['slug'] === $slug || (string) $res['id'] === (string) $slug) {
-                $found = $res;
-                break;
-            }
-        }
+        $resource = ElibraryResource::query()
+            ->where('is_active', true)
+            ->where(function ($query) use ($slug) {
+                $query->where('slug', $slug);
+                if (ctype_digit((string) $slug)) {
+                    $query->orWhere('id', (int) $slug);
+                }
+            })
+            ->first();
 
-        if (! $found) {
+        if (! $resource) {
             return redirect()->route('e-library')->with('error', 'Resource not found.');
         }
 
-        $fileName = $found['file_name'] ?? ($found['slug'] . '.pdf');
-        $absolute = $this->resolveResourcePath($found['file_path'] ?? '', $found['slug'] ?? $slug);
+        if ($hasAdminSession && ! $rbac->canAccessRecord($resource, $admin)) {
+            abort(403, 'You do not have access to this library resource.');
+        }
+
+        $fileName = $resource->file_name ?: ($resource->slug . '.pdf');
+        $absolute = $this->resolveResourcePath((string) ($resource->file_path ?? ''), $resource->slug);
 
         if (! $absolute) {
             return redirect()->route('e-library')
                 ->with('error', 'This resource file is not available yet. Please check back soon.');
         }
 
-        ElibraryResource::where('slug', $found['slug'])->increment('downloads');
+        $resource->increment('downloads');
         SiteContentService::flushCache();
 
         return response()->download($absolute, $fileName);

@@ -14,7 +14,7 @@ class MockTest extends Model
         'slug', 'title', 'category', 'category_name', 'badge',
         'duration_minutes', 'total_questions', 'marks_per_question',
         'passing_percentage', 'difficulty', 'attempts', 'image',
-        'description', 'is_active', 'sort_order',
+        'description', 'is_active', 'sort_order', 'created_by',
     ];
 
     protected $casts = [

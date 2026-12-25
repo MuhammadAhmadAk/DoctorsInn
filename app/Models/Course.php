@@ -62,7 +62,7 @@ class Course extends Model
         'rating', 'rating_count', 'lessons', 'students', 'duration', 'level',
         'language', 'instructor', 'image', 'detail_image', 'instructor_image',
         'success_badge', 'overview', 'what_will_you_learn', 'curriculum',
-        'instructor_info', 'success_stories', 'reviews', 'is_featured', 'is_active', 'sort_order',
+        'instructor_info', 'success_stories', 'reviews', 'is_featured', 'is_active', 'sort_order', 'created_by',
     ];
 
     protected $casts = [

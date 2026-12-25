@@ -24,10 +24,13 @@ class User extends Authenticatable
         'phone',
         'role',
         'permissions',
+        'permission_denies',
+        'data_scope',
         'is_active',
         'target_exam',
         'avatar',
         'password',
+        'last_login_at',
     ];
 
     /**
@@ -48,7 +51,9 @@ class User extends Authenticatable
     protected $casts = [
         'email_verified_at' => 'datetime',
         'permissions' => 'array',
+        'permission_denies' => 'array',
         'is_active' => 'boolean',
+        'last_login_at' => 'datetime',
     ];
 
     public function testAttempts()
@@ -66,9 +71,14 @@ class User extends Authenticatable
         return $this->hasMany(Order::class);
     }
 
+    public function salesAgent()
+    {
+        return $this->hasOne(\App\Models\SalesAgent::class);
+    }
+
     public function isStaff(): bool
     {
-        return in_array($this->role, ['admin', 'instructor', 'staff'], true);
+        return app(\App\Services\PermissionService::class)->isActiveStaffRole($this->role);
     }
 
     public function hasAccessToCourse($courseId): bool

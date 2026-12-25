@@ -373,6 +373,16 @@ body {
     margin-bottom: 18px;
 }
 
+.page-header.sales-page-header {
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.page-header.sales-page-header .page-actions {
+    flex-wrap: wrap;
+    align-items: center;
+}
+
 .page-title {
     font-size: 18px;
     font-weight: 700;

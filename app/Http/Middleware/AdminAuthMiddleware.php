@@ -2,6 +2,8 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\User;
+use App\Services\PermissionService;
 use Closure;
 use Illuminate\Http\Request;
 
@@ -16,19 +18,45 @@ class AdminAuthMiddleware
      */
     public function handle(Request $request, Closure $next)
     {
-        if (!session()->has('admin_user')) {
+        if (! session()->has('admin_user')) {
             return redirect()->route('admin.login')->with('warning', 'Please sign in to access the DoctorsInn Admin Portal.');
         }
 
-        // Re-check the account so disabled or demoted staff lose access immediately.
-        $email = session('admin_user.email');
-        $user = $email ? \App\Models\User::where('email', $email)->first() : null;
+        $rbac = app(PermissionService::class);
+        $rbac->flushCache();
 
-        if (! $user || $user->is_active === false || ! in_array($user->role, array_keys(config('staff.roles', [])), true)) {
+        // Re-check the account and recompute effective permissions on every
+        // admin request. Role edits, override changes, deactivation, deletion
+        // and role deactivation therefore take effect immediately, without a
+        // database query per individual permission check.
+        $email = session('admin_user.email');
+        $user = $email ? User::where('email', $email)->first() : null;
+
+        if ($user && $user->role === 'sales_agent') {
+            session()->forget('admin_user');
+
+            return redirect()->route('agent.dashboard')
+                ->with('warning', 'Sales agent accounts cannot access the Admin Portal.');
+        }
+
+        if (! $user || $user->is_active === false || ! $rbac->isActiveStaff($user)) {
             session()->forget('admin_user');
 
             return redirect()->route('admin.login')->with('warning', 'Your staff account is no longer active.');
         }
+
+        $role = $rbac->role($user->role);
+        $current = (array) session('admin_user', []);
+
+        session(['admin_user' => array_merge($current, [
+            'name' => $user->name ?: ($current['name'] ?? 'Staff Member'),
+            'email' => $user->email,
+            'role' => $rbac->displayRole($user->role),
+            'role_key' => $user->role,
+            'permissions' => $rbac->effectivePermissions($user, $role),
+            'is_super_admin' => $rbac->isSuperAdmin($user),
+            'data_scope' => $rbac->dataScope($user, $role),
+        ])]);
 
         return $next($request);
     }

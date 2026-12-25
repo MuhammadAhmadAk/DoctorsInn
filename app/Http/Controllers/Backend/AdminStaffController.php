@@ -3,19 +3,28 @@
 namespace App\Http\Controllers\Backend;
 
 use App\Http\Controllers\Controller;
+use App\Models\Role;
 use App\Models\User;
+use App\Services\PermissionService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rule;
 
 class AdminStaffController extends Controller
 {
+    public function __construct(protected PermissionService $rbac)
+    {
+    }
+
     public function index(Request $request)
     {
         $search = trim((string) $request->query('search', ''));
-        $roles = config('staff.roles', []);
+        $roleFilter = (string) $request->query('role', '');
+        $statusFilter = (string) $request->query('status', '');
 
-        $query = User::query()->whereIn('role', array_keys($roles));
+        $roleKeys = $this->allRoleKeys();
+        $query = User::query()->whereIn('role', $roleKeys);
 
         if ($search !== '') {
             $query->where(function ($q) use ($search) {
@@ -24,39 +33,118 @@ class AdminStaffController extends Controller
             });
         }
 
+        if ($roleFilter !== '' && in_array($roleFilter, $roleKeys, true)) {
+            $query->where('role', $roleFilter);
+        }
+
+        if ($statusFilter === 'active') {
+            $query->where('is_active', true);
+        } elseif ($statusFilter === 'inactive') {
+            $query->where('is_active', false);
+        }
+
         $staff = $query
-            ->orderByRaw("FIELD(role, 'admin', 'instructor', 'staff')")
+            ->orderByRaw("CASE role WHEN 'super_admin' THEN 0 WHEN 'admin' THEN 1 WHEN 'instructor' THEN 2 WHEN 'staff' THEN 3 ELSE 4 END")
             ->orderBy('name')
             ->paginate(15)
             ->withQueryString();
 
-        $permissions = config('staff.permissions', []);
-        $defaults = config('staff.role_defaults', []);
-        $currentEmail = session('admin_user.email');
+        $roles = $this->rbac->staffRoles();
+        $roleDefinitions = $this->roleDefinitions($roles);
+        $effectiveMaps = [];
+        $roleLabels = [];
+        $roleScopes = [];
 
-        return view('backend.staff.index', compact('staff', 'roles', 'permissions', 'defaults', 'search', 'currentEmail'));
+        foreach ($staff as $member) {
+            $role = $this->rbac->role((string) $member->role);
+            $effectiveMaps[$member->id] = $this->rbac->effectivePermissionMap($member, $role);
+            $roleLabels[$member->role] = $this->rbac->roleLabel($member->role);
+            $roleScopes[$member->role] = $this->rbac->dataScope($member, $role);
+        }
+
+        $actor = $this->rbac->actingAdmin();
+        $isSuperAdmin = $actor && $this->rbac->isSuperAdmin($actor);
+        $currentEmail = $actor?->email ?: session('admin_user.email');
+
+        $canCreate = $actor && $this->rbac->can($actor, 'staff.create');
+        $canEdit = $actor && $this->rbac->can($actor, 'staff.edit');
+        $canDelete = $actor && $this->rbac->can($actor, 'staff.delete');
+        $canManageRoles = $actor && $this->rbac->can($actor, 'roles.view');
+
+        return view('backend.staff.index', [
+            'staff' => $staff,
+            'roles' => $roles,
+            'roleDefinitions' => $roleDefinitions,
+            'modules' => $this->rbac->modules(),
+            'actionColumns' => $this->rbac->actionColumns(),
+            'permissionKeys' => $this->rbac->permissionKeys(),
+            'catalog' => $this->rbac->catalog(),
+            'dataScopes' => $this->rbac->dataScopes(),
+            'effectiveMaps' => $effectiveMaps,
+            'roleLabels' => $roleLabels,
+            'roleScopes' => $roleScopes,
+            'search' => $search,
+            'roleFilter' => $roleFilter,
+            'statusFilter' => $statusFilter,
+            'currentEmail' => $currentEmail,
+            'actorId' => $actor?->id,
+            'isSuperAdmin' => $isSuperAdmin,
+            'canCreate' => $canCreate,
+            'canEdit' => $canEdit,
+            'canDelete' => $canDelete,
+            'canManageRoles' => $canManageRoles,
+        ]);
     }
 
     public function store(Request $request)
     {
-        $roles = array_keys(config('staff.roles', []));
+        $roleKeys = $this->allRoleKeys();
 
         $data = $request->validate([
             'name' => 'required|string|max:120',
             'email' => 'required|email|max:190|unique:users,email',
-            'role' => ['required', Rule::in($roles)],
+            'role' => ['required', Rule::in($roleKeys)],
             'password' => 'required|string|min:8',
+            'overrides' => 'nullable|array',
             'permissions' => 'nullable|array',
-            'permissions.*' => ['string', Rule::in(array_keys(config('staff.permissions', [])))],
+            'permissions.*' => 'nullable|string',
+            'permission_denies' => 'nullable|array',
+            'permission_denies.*' => 'nullable|string',
+            'data_scope' => ['nullable', 'string', Rule::in(array_keys($this->rbac->dataScopes()))],
+            'is_active' => 'nullable|boolean',
         ]);
+
+        $roleKey = $data['role'];
+        $actor = $this->rbac->actingAdmin();
+
+        if ($roleKey === 'super_admin' && (! $actor || ! $this->rbac->isSuperAdmin($actor))) {
+            return back()->withInput()->with('error', 'Only a Super Admin can create Super Admin accounts.');
+        }
+
+        $role = $this->rbac->role($roleKey);
+
+        if (! $this->rbac->isSystemRole($roleKey) && (! $role || ! $role->is_active)) {
+            return back()->withInput()->with('error', 'That role is inactive and cannot be assigned.');
+        }
+
+        $overrideInput = $this->resolveOverrideInput($request) ?? ['grants' => [], 'denies' => []];
+        $grants = $overrideInput['grants'];
+        $denies = $overrideInput['denies'];
+        $dataScope = $data['data_scope'] ?? null;
+
+        if ($error = $this->antiEscalationError($roleKey, $grants, $dataScope, null)) {
+            return back()->withInput()->with('error', $error);
+        }
 
         User::create([
             'name' => trim($data['name']),
             'email' => strtolower(trim($data['email'])),
-            'role' => $data['role'],
+            'role' => $roleKey,
             'password' => Hash::make($data['password']),
-            'permissions' => $this->resolvePermissions($data['role'], $data['permissions'] ?? []),
-            'is_active' => true,
+            'permissions' => $grants,
+            'permission_denies' => $denies,
+            'data_scope' => $dataScope,
+            'is_active' => $request->has('is_active') ? $request->boolean('is_active') : true,
         ]);
 
         return back()->with('success', $data['name'] . ' can now sign in to the admin studio.');
@@ -65,53 +153,114 @@ class AdminStaffController extends Controller
     public function update(Request $request, User $staff)
     {
         $this->ensureStaffUser($staff);
-        $roles = array_keys(config('staff.roles', []));
+        $roleKeys = $this->allRoleKeys();
 
         $data = $request->validate([
             'name' => 'required|string|max:120',
             'email' => ['required', 'email', 'max:190', Rule::unique('users', 'email')->ignore($staff->id)],
-            'role' => ['required', Rule::in($roles)],
+            'role' => ['required', Rule::in($roleKeys)],
             'password' => 'nullable|string|min:8',
+            'overrides' => 'nullable|array',
             'permissions' => 'nullable|array',
-            'permissions.*' => ['string', Rule::in(array_keys(config('staff.permissions', [])))],
+            'permissions.*' => 'nullable|string',
+            'permission_denies' => 'nullable|array',
+            'permission_denies.*' => 'nullable|string',
+            'data_scope' => ['nullable', 'string', Rule::in(array_keys($this->rbac->dataScopes()))],
             'is_active' => 'nullable|boolean',
         ]);
 
-        $isSelf = session('admin_user.email') === $staff->email;
-        $isActive = $request->boolean('is_active');
+        $actor = $this->rbac->actingAdmin();
+        $isSuper = $actor && $this->rbac->isSuperAdmin($actor);
+        $isSelf = $actor && (int) $actor->id === (int) $staff->id;
 
-        if ($isSelf && $data['role'] !== 'admin') {
-            return back()->with('error', 'You cannot remove your own administrator access.');
+        $newRoleKey = $data['role'];
+        $newRole = $this->rbac->role($newRoleKey);
+        $isActive = $request->has('is_active') ? $request->boolean('is_active') : (bool) $staff->is_active;
+
+        if (! $this->rbac->isSystemRole($newRoleKey) && (! $newRole || ! $newRole->is_active) && $newRoleKey !== $staff->role) {
+            return back()->withInput()->with('error', 'That role is inactive and cannot be assigned.');
         }
 
         if ($isSelf && ! $isActive) {
             return back()->with('error', 'You cannot deactivate your own account.');
         }
 
-        if ($staff->role === 'admin' && $data['role'] !== 'admin' && ! $this->anotherActiveAdmin($staff->id)) {
-            return back()->with('error', 'At least one active administrator must remain.');
+        if ($isSelf && $newRoleKey !== $staff->role && in_array($staff->role, ['super_admin', 'admin'], true)) {
+            return back()->with('error', 'You cannot remove your own administrator access.');
         }
 
-        $staff->fill([
-            'name' => trim($data['name']),
-            'email' => strtolower(trim($data['email'])),
-            'role' => $data['role'],
-            'permissions' => $this->resolvePermissions($data['role'], $data['permissions'] ?? []),
-            'is_active' => $isActive,
-        ]);
-
-        if (! empty($data['password'])) {
-            $staff->password = Hash::make($data['password']);
+        if (! $isSuper && ($staff->role === 'super_admin' || $newRoleKey === 'super_admin')) {
+            return back()->with('error', 'Only a Super Admin can manage Super Admin accounts.');
         }
 
-        $staff->save();
+        $overrideInput = $this->resolveOverrideInput($request);
+        $grants = $overrideInput !== null ? $overrideInput['grants'] : (array) ($staff->permissions ?? []);
+        $denies = $overrideInput !== null ? $overrideInput['denies'] : (array) ($staff->permission_denies ?? []);
+        $newDataScope = $request->exists('data_scope')
+            ? ($data['data_scope'] ?? null)
+            : $staff->data_scope;
+
+        if ($isSelf && ! $isSuper && $overrideInput !== null) {
+            $existingGrants = $this->rbac->expand((array) ($staff->permissions ?? []));
+            $existingDenies = $this->rbac->expand((array) ($staff->permission_denies ?? []));
+            if ($grants !== $existingGrants || $denies !== $existingDenies) {
+                return back()->with('error', 'You cannot change your own permissions.');
+            }
+        }
+
+        if ($isSelf && ! $isSuper && $newRoleKey !== $staff->role) {
+            return back()->with('error', 'You cannot change your own role.');
+        }
+
+        if ($isSelf && ! $isSuper && $newDataScope !== $staff->data_scope) {
+            return back()->with('error', 'You cannot change your own data scope.');
+        }
+
+        if (! ($isSelf && ! $isSuper) && ($error = $this->antiEscalationError($newRoleKey, $grants, $newDataScope, $staff))) {
+            return back()->withInput()->with('error', $error);
+        }
+
+        $result = DB::transaction(function () use ($staff, $data, $newRoleKey, $grants, $denies, $newDataScope, $isActive) {
+            $lockError = $this->lastAdministratorError($staff, $staff->role, $newRoleKey, $isActive, true);
+            if ($lockError !== null) {
+                return $lockError;
+            }
+
+            $staff->fill([
+                'name' => trim($data['name']),
+                'email' => strtolower(trim($data['email'])),
+                'role' => $newRoleKey,
+                'permissions' => $grants,
+                'permission_denies' => $denies,
+                'data_scope' => $newDataScope,
+                'is_active' => $isActive,
+            ]);
+
+            if (! empty($data['password'])) {
+                $staff->password = Hash::make($data['password']);
+            }
+
+            $staff->save();
+
+            return null;
+        });
+
+        if ($result !== null) {
+            return back()->with('error', $result);
+        }
 
         if ($isSelf) {
+            $this->rbac->flushCache();
+            $fresh = $staff->fresh();
+            $role = $this->rbac->role((string) $fresh->role);
             session([
-                'admin_user.name' => $staff->name,
-                'admin_user.email' => $staff->email,
-                'admin_user.role_key' => $staff->role,
-                'admin_user.permissions' => (array) ($staff->permissions ?? []),
+                'admin_user.name' => $fresh->name,
+                'admin_user.email' => $fresh->email,
+                'admin_user.role' => $this->rbac->displayRole($fresh->role),
+                'admin_user.role_key' => $fresh->role,
+                'admin_user.permissions' => $this->rbac->effectivePermissions($fresh, $role),
+                'admin_user.is_super_admin' => $this->rbac->isSuperAdmin($fresh),
+                'admin_user.data_scope' => $this->rbac->dataScope($fresh, $role),
             ]);
         }
 
@@ -122,48 +271,234 @@ class AdminStaffController extends Controller
     {
         $this->ensureStaffUser($staff);
 
-        if (session('admin_user.email') === $staff->email) {
+        $actor = $this->rbac->actingAdmin();
+
+        if ($actor && (int) $actor->id === (int) $staff->id) {
             return back()->with('error', 'You cannot delete your own account.');
         }
 
-        if ($staff->role === 'admin' && ! $this->anotherActiveAdmin($staff->id)) {
-            return back()->with('error', 'At least one active administrator must remain.');
+        if ($actor && ! $this->rbac->isSuperAdmin($actor) && $staff->role === 'super_admin') {
+            return back()->with('error', 'Only a Super Admin can remove Super Admin accounts.');
         }
 
-        $staff->delete();
+        $result = DB::transaction(function () use ($staff) {
+            $error = $this->lastAdministratorError($staff, $staff->role, '', false, true);
+            if ($error !== null) {
+                return $error;
+            }
+
+            $staff->delete();
+
+            return null;
+        });
+
+        if ($result !== null) {
+            return back()->with('error', $result);
+        }
 
         return back()->with('success', 'Staff account removed.');
     }
 
     protected function ensureStaffUser(User $user): void
     {
-        if (! array_key_exists($user->role, config('staff.roles', []))) {
+        if (! in_array($user->role, $this->allRoleKeys(), true)) {
             abort(404);
         }
     }
 
-    protected function anotherActiveAdmin(int $exceptId): bool
+    /**
+     * All role keys that can exist on staff accounts (system + custom).
+     *
+     * @return array<int, string>
+     */
+    protected function allRoleKeys(): array
     {
-        return User::query()
-            ->where('role', 'admin')
-            ->where('is_active', true)
-            ->whereKeyNot($exceptId)
-            ->exists();
+        $keys = $this->rbac->staffRoles()->pluck('key')->all();
+        $keys = array_merge($keys, $this->rbac->systemRoleKeys());
+
+        return array_values(array_unique($keys));
     }
 
-    protected function resolvePermissions(string $role, array $selected): array
+    protected function lastAdministratorError(
+        User $target,
+        string $currentRole,
+        string $newRole,
+        bool $newIsActive,
+        bool $lock = false
+    ): ?string {
+        if (! $target->is_active) {
+            return null;
+        }
+
+        $removesSuper = $currentRole === 'super_admin'
+            && ($newRole !== 'super_admin' || ! $newIsActive);
+        $removesAdmin = $currentRole === 'admin'
+            && ($newRole !== 'admin' || ! $newIsActive);
+
+        if (! $removesSuper && ! $removesAdmin) {
+            return null;
+        }
+
+        $query = User::query()
+            ->where('is_active', true)
+            ->whereIn('role', ['admin', 'super_admin']);
+
+        if ($lock) {
+            $query->lockForUpdate();
+        }
+
+        $activeAdministrators = $query->get(['id', 'role']);
+
+        if ($removesSuper && ! $activeAdministrators->contains(
+            fn ($row) => $row->role === 'super_admin' && (int) $row->id !== (int) $target->id
+        )) {
+            return 'At least one active Super Admin must remain.';
+        }
+
+        if ($removesAdmin && ! $activeAdministrators->contains(
+            fn ($row) => $row->role === 'admin' && (int) $row->id !== (int) $target->id
+        )) {
+            return 'At least one active administrator must remain.';
+        }
+
+        return null;
+    }
+
+    /**
+     * Normalize an override submission into granular grants + denies.
+     *
+     * Accepts:
+     *  - overrides[permission] = inherit|grant|deny (new UI)
+     *  - permissions[] + permission_denies[] (legacy/API)
+     * Returns null when the request does not touch overrides at all.
+     *
+     * @return array{grants: array<int, string>, denies: array<int, string>}|null
+     */
+    protected function resolveOverrideInput(Request $request): ?array
     {
-        if ($role === 'admin') {
-            return [];
+        $catalog = $this->rbac->permissionKeys();
+        $hasOverrides = $request->exists('overrides');
+        $hasLegacy = $request->exists('permissions') || $request->exists('permission_denies');
+
+        if (! $hasOverrides && ! $hasLegacy) {
+            return null;
         }
 
-        $allowed = array_keys(config('staff.permissions', []));
-        $selected = array_values(array_intersect($selected, $allowed));
+        $grants = [];
+        $denies = [];
 
-        if (empty($selected)) {
-            $selected = (array) config('staff.role_defaults.' . $role, []);
+        if ($hasOverrides) {
+            $overrides = (array) $request->input('overrides', []);
+            foreach ($overrides as $permission => $mode) {
+                if (! is_string($permission) || ! is_string($mode)) {
+                    continue;
+                }
+                if (! in_array($mode, ['grant', 'deny'], true)) {
+                    continue;
+                }
+                foreach ($this->rbac->expand([$permission]) as $expanded) {
+                    if ($mode === 'grant') {
+                        $grants[] = $expanded;
+                    } else {
+                        $denies[] = $expanded;
+                    }
+                }
+            }
+        } else {
+            $grants = $this->rbac->expand(array_values((array) $request->input('permissions', [])));
+            $denies = $this->rbac->expand(array_values((array) $request->input('permission_denies', [])));
         }
 
-        return $selected;
+        $grants = array_values(array_intersect($catalog, array_unique($grants)));
+        $denies = array_values(array_intersect($catalog, array_unique($denies)));
+
+        // Deny always overrides grant.
+        $grants = array_values(array_diff($grants, $denies));
+
+        return ['grants' => $grants, 'denies' => $denies];
+    }
+
+    /**
+     * Prevent privilege escalation: non-Super-Admins can only assign roles,
+     * grants and data scopes inside their own effective access.
+     */
+    protected function antiEscalationError(string $roleKey, array $grants, ?string $dataScope, ?User $existing): ?string
+    {
+        $actor = $this->rbac->actingAdmin();
+        if (! $actor || $this->rbac->isSuperAdmin($actor)) {
+            return null;
+        }
+
+        $actorEffective = $this->rbac->effectivePermissions($actor);
+        $rolePermissions = $this->rbac->rolePermissions($roleKey);
+
+        foreach ($rolePermissions as $permission) {
+            if (! in_array($permission, $actorEffective, true)) {
+                return 'You cannot assign a role with permissions you do not have.';
+            }
+        }
+
+        foreach ($grants as $permission) {
+            if (! in_array($permission, $actorEffective, true)) {
+                return 'You cannot grant permissions you do not have.';
+            }
+        }
+
+        if ($existing) {
+            $existingRolePermissions = $this->rbac->rolePermissions((string) $existing->role);
+            foreach ($existingRolePermissions as $permission) {
+                if (! in_array($permission, $actorEffective, true)) {
+                    return 'You cannot modify an account with broader permissions than your own.';
+                }
+            }
+        }
+
+        $role = $this->rbac->role($roleKey);
+        $systemScope = $this->rbac->systemRoles()[$roleKey]['data_scope'] ?? 'all';
+        $resolvedScope = $dataScope ?: ($role?->data_scope ?: $systemScope);
+        $actorScope = $this->rbac->dataScope($actor);
+
+        if ($actorScope === 'own' && $resolvedScope === 'all') {
+            return 'You cannot grant broader data access than your own scope.';
+        }
+
+        return null;
+    }
+
+    /**
+     * Role metadata passed to the UI for live permission matrix previews.
+     *
+     * @param  iterable<Role>  $roles
+     * @return array<string, array<string, mixed>>
+     */
+    protected function roleDefinitions(iterable $roles): array
+    {
+        $definitions = [];
+
+        foreach ($this->rbac->systemRoles() as $key => $system) {
+            $definitions[$key] = [
+                'key' => $key,
+                'name' => $system['name'] ?? ucfirst($key),
+                'description' => $system['description'] ?? '',
+                'permissions' => $this->rbac->rolePermissions($key),
+                'data_scope' => $system['data_scope'] ?? 'all',
+                'is_system' => true,
+                'is_active' => true,
+            ];
+        }
+
+        foreach ($roles as $role) {
+            $definitions[$role->key] = [
+                'key' => $role->key,
+                'name' => $role->name,
+                'description' => $role->description ?? '',
+                'permissions' => $this->rbac->rolePermissionsFor($role),
+                'data_scope' => $role->data_scope ?: 'all',
+                'is_system' => (bool) $role->is_system,
+                'is_active' => $this->rbac->isRoleActive($role),
+            ];
+        }
+
+        return $definitions;
     }
 }

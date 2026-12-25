@@ -58,6 +58,20 @@ class StudentAuthController extends Controller
                 ],
             ]);
 
+            if ($user->role === 'sales_agent') {
+                $agent = \App\Models\SalesAgent::query()->where('user_id', $user->id)->first();
+                if (! $agent || ! $agent->is_active || $user->is_active === false) {
+                    Auth::logout();
+                    session()->forget('user');
+
+                    return back()->withInput($request->only('email'))
+                        ->with('error', 'Your sales agent account is inactive. Contact the admin desk.');
+                }
+
+                return redirect()->route('agent.dashboard')
+                    ->with('success', 'Welcome back, ' . $user->name . '!');
+            }
+
             $redirectUrl = $request->input('redirect');
             if ($redirectUrl && filter_var($redirectUrl, FILTER_VALIDATE_URL)) {
                 return redirect($redirectUrl)->with('success', 'Welcome back, ' . $user->name . '!');
@@ -206,6 +220,14 @@ class StudentAuthController extends Controller
             ->first();
 
         if ($user) {
+            if ($user->role === 'sales_agent') {
+                $agent = \App\Models\SalesAgent::query()->where('user_id', $user->id)->first();
+                if (! $agent || ! $agent->is_active || $user->is_active === false) {
+                    return redirect()->route('login')
+                        ->with('error', 'Your sales agent account is inactive. Contact the admin desk.');
+                }
+            }
+
             // Existing user — link google_id & avatar if not set
             $user->google_id = $googleId;
             if (empty($user->avatar) && $avatar) {
@@ -240,6 +262,11 @@ class StudentAuthController extends Controller
                 'enrolled_date' => $user->created_at ? $user->created_at->format('M Y') : now()->format('M Y'),
             ],
         ]);
+
+        if ($user->role === 'sales_agent') {
+            return redirect()->route('agent.dashboard')
+                ->with('success', 'Signed in successfully with Google! Welcome, ' . $user->name . '.');
+        }
 
         return redirect($redirectUrl)->with('success', 'Signed in successfully with Google! Welcome, ' . $user->name . '.');
     }

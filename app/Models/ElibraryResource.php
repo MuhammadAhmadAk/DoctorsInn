@@ -12,7 +12,7 @@ class ElibraryResource extends Model
     protected $fillable = [
         'slug', 'title', 'category', 'exam_category', 'category_name', 'subject',
         'badge', 'format', 'pages', 'size', 'downloads', 'rating', 'image',
-        'description', 'file_name', 'file_path', 'is_active', 'sort_order',
+        'description', 'file_name', 'file_path', 'is_active', 'sort_order', 'created_by',
     ];
 
     protected $casts = ['is_active' => 'boolean', 'downloads' => 'integer'];

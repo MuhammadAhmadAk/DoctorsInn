@@ -4,12 +4,14 @@ namespace App\Http\Controllers;
 
 use App\Models\Course;
 use App\Models\Order;
+use App\Services\CouponService;
 use App\Services\EnrollmentService;
 use App\Services\PaymentService;
 use App\Services\SafepayService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\ValidationException;
 use Throwable;
 
 class CheckoutController extends Controller
@@ -17,7 +19,8 @@ class CheckoutController extends Controller
     public function __construct(
         protected PaymentService $payments,
         protected EnrollmentService $enrollments,
-        protected SafepayService $safepay
+        protected SafepayService $safepay,
+        protected CouponService $coupons
     ) {
     }
 
@@ -43,11 +46,64 @@ class CheckoutController extends Controller
                 ->with('info', 'You already have access to this course.');
         }
 
+        $couponCode = $this->coupons->normalizeCode($request->query('coupon'));
+        $couponCalc = null;
+        $couponError = null;
+
+        if ($couponCode !== '') {
+            try {
+                $couponCalc = $this->coupons->validateCode($couponCode, $user, $course->priceInPaisa());
+            } catch (ValidationException $e) {
+                $couponError = collect($e->errors())->flatten()->first();
+            }
+        }
+
         return view('frontend.pages.courses.checkout', [
             'course' => $course,
             'pendingOrder' => $this->payments->findOpenOrder($user, $course),
             'gatewayReady' => $this->safepay->isConfigured(),
+            'couponCode' => $couponCalc ? $couponCode : '',
+            'couponCalc' => $couponCalc,
+            'couponError' => $couponError,
         ]);
+    }
+
+    /**
+     * Validate a coupon before payment so the student can see the discount.
+     */
+    public function applyCoupon(Request $request, string $slug)
+    {
+        $course = $this->resolveCourse($slug);
+
+        if (! $course) {
+            return redirect()->route('course')->with('error', 'That course is no longer available.');
+        }
+
+        $user = Auth::user();
+
+        if ($user->hasAccessToCourse($course->id)) {
+            return redirect()->route('student.classroom', $course->slug);
+        }
+
+        if ($course->isFree()) {
+            return redirect()->route('checkout', ['course' => $course->slug]);
+        }
+
+        $data = $request->validate([
+            'coupon_code' => 'required|string|max:40',
+        ]);
+
+        try {
+            $calc = $this->coupons->validateCode($data['coupon_code'], $user, $course->priceInPaisa());
+        } catch (ValidationException $e) {
+            return back()->withInput()->withErrors($e->errors())
+                ->with('error', collect($e->errors())->flatten()->first());
+        }
+
+        return redirect()->route('checkout', [
+            'course' => $course->slug,
+            'coupon' => $calc['coupon']->code,
+        ])->with('success', 'Coupon applied. Your payable amount is now Rs ' . number_format($calc['final_paisa'] / 100, 2) . '.');
     }
 
     /**
@@ -80,10 +136,19 @@ class CheckoutController extends Controller
             'name' => 'required|string|max:120',
             'email' => 'required|email|max:190',
             'phone' => 'required|string|max:30',
+            'coupon_code' => 'nullable|string|max:40',
         ]);
 
         try {
-            [$order, $checkoutUrl] = $this->payments->startCheckout($user, $course, $data);
+            [$order, $checkoutUrl] = $this->payments->startCheckout(
+                $user,
+                $course,
+                $data,
+                $data['coupon_code'] ?? null
+            );
+        } catch (ValidationException $e) {
+            return back()->withInput()->withErrors($e->errors())
+                ->with('error', collect($e->errors())->flatten()->first());
         } catch (Throwable $e) {
             return back()->with('error', 'We could not start the payment. ' . $e->getMessage());
         }
@@ -148,7 +213,7 @@ class CheckoutController extends Controller
 
         if ($order->isPaid() && $course) {
             return redirect()->route('student.dashboard')
-                ->with('enrollment_success', $this->enrollmentReceipt($course, true));
+                ->with('enrollment_success', $this->enrollmentReceipt($course, true, $order));
         }
 
         if ($status === Order::STATUS_CANCELLED) {
@@ -195,7 +260,7 @@ class CheckoutController extends Controller
 
         if ($order->isPaid() && $order->course) {
             return redirect()->route('student.dashboard')
-                ->with('enrollment_success', $this->enrollmentReceipt($order->course, true));
+                ->with('enrollment_success', $this->enrollmentReceipt($order->course, true, $order));
         }
 
         return back()->with('warning', 'Safepay still shows this payment as pending. If you were charged, contact the academic desk with reference ' . $order->reference . '.');
@@ -204,14 +269,18 @@ class CheckoutController extends Controller
     /**
      * One-time payload for the "you are enrolled" dashboard modal.
      */
-    protected function enrollmentReceipt(Course $course, bool $paid): array
+    protected function enrollmentReceipt(Course $course, bool $paid, ?Order $order = null): array
     {
+        $amount = $order
+            ? 'Rs ' . number_format($order->amount / 100, 2)
+            : $course->priceLabel();
+
         return [
             'slug' => $course->slug,
             'title' => $course->title,
             'image' => $course->image,
             'lessons' => $course->lessons,
-            'amount' => $course->priceLabel(),
+            'amount' => $amount,
             'paid' => $paid,
         ];
     }

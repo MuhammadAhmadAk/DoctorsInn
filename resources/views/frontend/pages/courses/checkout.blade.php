@@ -55,6 +55,15 @@
         .co-step-dot { width: 30px; height: 30px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: .8rem; font-weight: 700; flex-shrink: 0; }
         .co-step-line { height: 2px; width: 52px; flex-shrink: 0; margin: 0 10px; }
         .co-step-label { font-size: .85rem; font-weight: 600; margin-left: 8px; }
+        @media (max-width: 991.98px) {
+            .breadcumb-wrapper::before {
+                content: "";
+                position: absolute;
+                inset: 0;
+                background: rgba(255, 255, 255, .82);
+                z-index: 0;
+            }
+        }
         @media (max-width: 767.98px) {
             .co-panel { padding: 22px; }
             .co-step-label { display: none; }
@@ -122,12 +131,49 @@
                                 </button>
                             </form>
                         @else
+                            @php
+                                $finalPaisa = $couponCalc['final_paisa'] ?? $course->priceInPaisa();
+                                $finalLabel = $couponCalc
+                                    ? 'Rs ' . number_format($finalPaisa / 100, 2)
+                                    : $course->priceLabel();
+                            @endphp
+
+                            <div class="co-section">
+                                <div class="co-section-head">
+                                    <span class="co-step-num">1</span>
+                                    <div>
+                                        <h2 class="co-section-title">Coupon code</h2>
+                                        <p class="co-section-sub">Have a discount code? Apply it before payment.</p>
+                                    </div>
+                                </div>
+
+                                @if ($couponCalc)
+                                    <div class="rounded-3 p-3 d-flex flex-wrap align-items-center justify-content-between gap-2" style="background: #f0fbf5; border: 1px solid #b7e4cc;">
+                                        <div>
+                                            <div class="fw-bold" style="color: #065f46;">{{ $couponCalc['coupon']->code }} applied</div>
+                                            <div class="co-note">You save Rs {{ number_format($couponCalc['discount_paisa'] / 100, 2) }} on this course.</div>
+                                        </div>
+                                        <a href="{{ route('checkout', ['course' => $course->slug]) }}" class="btn btn-sm btn-outline-secondary" style="border-radius: 8px;">Remove</a>
+                                    </div>
+                                @else
+                                    <form method="POST" action="{{ route('checkout.coupon', $course->slug) }}" class="d-flex gap-2">
+                                        @csrf
+                                        <input type="text" name="coupon_code" class="form-control co-input" placeholder="Enter coupon code" value="{{ old('coupon_code') }}" maxlength="40" required>
+                                        <button type="submit" class="btn btn-dark px-3" style="border-radius: 8px; white-space: nowrap;">Apply</button>
+                                    </form>
+                                @endif
+                                @if (! empty($couponError))
+                                    <div class="alert alert-danger rounded-3 mt-3 mb-0 py-2 px-3" style="font-size: .85rem;">{{ $couponError }}</div>
+                                @endif
+                            </div>
+
                             <form method="POST" action="{{ route('checkout.pay', $course->slug) }}">
                                 @csrf
+                                <input type="hidden" name="coupon_code" value="{{ $couponCode }}">
 
                                 <div class="co-section">
                                     <div class="co-section-head">
-                                        <span class="co-step-num">1</span>
+                                        <span class="co-step-num">2</span>
                                         <div>
                                             <h2 class="co-section-title">Billing details</h2>
                                             <p class="co-section-sub">These details are used for your enrollment record.</p>
@@ -156,7 +202,7 @@
 
                                 <div class="co-section">
                                     <div class="co-section-head">
-                                        <span class="co-step-num">2</span>
+                                        <span class="co-step-num">3</span>
                                         <div>
                                             <h2 class="co-section-title">Payment</h2>
                                             <p class="co-section-sub">Processed securely by Safepay.</p>
@@ -195,7 +241,7 @@
                                     @endif
 
                                     <button type="submit" class="th-btn w-100 co-pay" @disabled(! $gatewayReady)>
-                                        Continue to Pay {{ $course->priceLabel() }}
+                                        Continue to Pay {{ $finalLabel }}
                                     </button>
 
                                     <div class="co-trust">
@@ -245,6 +291,13 @@
                             </div>
                         @endif
 
+                        @if (! $course->isFree() && ! empty($couponCalc))
+                            <div class="co-summary-row">
+                                <span class="co-note">Discount ({{ $couponCalc['coupon']->code }})</span>
+                                <span class="fw-semibold" style="color: #059669;">− Rs {{ number_format($couponCalc['discount_paisa'] / 100, 2) }}</span>
+                            </div>
+                        @endif
+
                         <div class="co-summary-row">
                             <span class="co-note">Processing</span>
                             <span class="co-note">Included</span>
@@ -252,7 +305,7 @@
 
                         <div class="co-total">
                             <span class="co-total-label">Total</span>
-                            <span class="co-total-value">{{ $course->priceLabel() }}</span>
+                            <span class="co-total-value">{{ $course->isFree() ? $course->priceLabel() : ($finalLabel ?? $course->priceLabel()) }}</span>
                         </div>
 
                         <div class="co-next">

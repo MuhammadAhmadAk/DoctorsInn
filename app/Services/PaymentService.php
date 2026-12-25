@@ -6,15 +6,19 @@ use App\Models\Course;
 use App\Models\Enrollment;
 use App\Models\Order;
 use App\Models\User;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Throwable;
 
 class PaymentService
 {
     public function __construct(
         protected SafepayService $safepay,
-        protected EnrollmentService $enrollments
+        protected EnrollmentService $enrollments,
+        protected CouponService $coupons,
+        protected CommissionService $commissions
     ) {
     }
 
@@ -24,20 +28,61 @@ class PaymentService
      *
      * @return array{0: Order, 1: string}
      */
-    public function startCheckout(User $user, Course $course, array $payer = []): array
+    public function startCheckout(User $user, Course $course, array $payer = [], ?string $couponCode = null): array
     {
-        $order = Order::create([
-            'user_id' => $user->id,
-            'course_id' => $course->id,
-            'reference' => $this->nextReference(),
-            'amount' => $course->priceInPaisa(),
-            'currency' => 'PKR',
-            'status' => Order::STATUS_PENDING,
-            'gateway' => 'safepay',
-            'payer_name' => $payer['name'] ?? $user->name,
-            'payer_email' => $payer['email'] ?? $user->email,
-            'payer_phone' => $payer['phone'] ?? $user->phone,
-        ]);
+        $originalPaisa = $course->priceInPaisa();
+        $normalizedCoupon = $this->coupons->normalizeCode($couponCode);
+
+        if ($normalizedCoupon !== '') {
+            $order = DB::transaction(function () use ($user, $course, $payer, $originalPaisa, $normalizedCoupon) {
+                $coupon = $this->coupons->findForUpdate($normalizedCoupon);
+
+                if (! $coupon) {
+                    throw ValidationException::withMessages([
+                        'coupon_code' => 'This coupon code does not exist.',
+                    ]);
+                }
+
+                $calc = $this->coupons->calculate($coupon, $user, $originalPaisa);
+
+                $order = Order::create([
+                    'user_id' => $user->id,
+                    'course_id' => $course->id,
+                    'reference' => $this->nextReference(),
+                    'amount' => $calc['final_paisa'],
+                    'original_amount' => $calc['original_paisa'],
+                    'discount_amount' => $calc['discount_paisa'],
+                    'coupon_id' => $coupon->id,
+                    'coupon_code' => $coupon->code,
+                    'sales_agent_id' => $coupon->sales_agent_id,
+                    'currency' => 'PKR',
+                    'status' => Order::STATUS_PENDING,
+                    'gateway' => 'safepay',
+                    'payer_name' => $payer['name'] ?? $user->name,
+                    'payer_email' => $payer['email'] ?? $user->email,
+                    'payer_phone' => $payer['phone'] ?? $user->phone,
+                ]);
+
+                $this->coupons->reserve($coupon, $order, $user, $calc);
+
+                return $order;
+            });
+        } else {
+            $order = Order::create([
+                'user_id' => $user->id,
+                'course_id' => $course->id,
+                'reference' => $this->nextReference(),
+                'amount' => $originalPaisa,
+                'original_amount' => $originalPaisa,
+                'discount_amount' => 0,
+                'currency' => 'PKR',
+                'status' => Order::STATUS_PENDING,
+                'gateway' => 'safepay',
+                'payer_name' => $payer['name'] ?? $user->name,
+                'payer_email' => $payer['email'] ?? $user->email,
+                'payer_phone' => $payer['phone'] ?? $user->phone,
+            ]);
+        }
 
         try {
             $tracker = $this->safepay->createTracker($order->amount, $order->reference);
@@ -58,10 +103,22 @@ class PaymentService
 
             return [$order, $url];
         } catch (Throwable $e) {
-            $order->update([
-                'status' => Order::STATUS_FAILED,
-                'failure_reason' => Str::limit($e->getMessage(), 250),
-            ]);
+            DB::transaction(function () use ($order, $e) {
+                $locked = Order::query()->lockForUpdate()->find($order->id);
+
+                if (! $locked || $locked->status !== Order::STATUS_PENDING) {
+                    return;
+                }
+
+                $locked->update([
+                    'status' => Order::STATUS_FAILED,
+                    'failure_reason' => Str::limit($e->getMessage(), 250),
+                ]);
+
+                $this->coupons->release($locked);
+            });
+
+            $order->refresh();
 
             Log::warning('Safepay checkout could not be started', [
                 'order' => $order->reference,
@@ -96,50 +153,154 @@ class PaymentService
     public function applyTracker(Order $order, array $tracker): bool
     {
         $state = $tracker['state'] ?? null;
-        $order->gateway_state = $state;
 
         if ($state === 'TRACKER_ENDED') {
             if ($tracker['amount'] !== null && (int) $tracker['amount'] !== (int) $order->amount) {
-                $order->status = Order::STATUS_FAILED;
-                $order->failure_reason = 'Paid amount did not match the order amount.';
-                $order->save();
+                $mismatchIsPaid = DB::transaction(function () use ($order, $state, $tracker) {
+                    $locked = Order::query()->lockForUpdate()->find($order->id);
 
-                Log::warning('Safepay amount mismatch', [
-                    'order' => $order->reference,
-                    'expected' => $order->amount,
-                    'received' => $tracker['amount'],
-                ]);
+                    if (! $locked) {
+                        return false;
+                    }
 
-                return false;
+                    if ($locked->isPaid()) {
+                        Log::warning('Ignored Safepay amount mismatch for an already paid order', [
+                            'order' => $locked->reference,
+                            'expected' => $locked->amount,
+                            'received' => $tracker['amount'],
+                        ]);
+
+                        return true;
+                    }
+
+                    $locked->update([
+                        'gateway_state' => $state,
+                        'status' => Order::STATUS_FAILED,
+                        'failure_reason' => 'Paid amount did not match the order amount.',
+                    ]);
+                    $this->coupons->release($locked);
+
+                    Log::warning('Safepay amount mismatch', [
+                        'order' => $locked->reference,
+                        'expected' => $locked->amount,
+                        'received' => $tracker['amount'],
+                    ]);
+
+                    return false;
+                });
+
+                $order->refresh();
+
+                return $mismatchIsPaid;
             }
 
-            if (! $order->isPaid()) {
-                $order->status = Order::STATUS_PAID;
-                $order->paid_at = now();
-                $order->failure_reason = null;
-                $order->save();
+            $paid = DB::transaction(function () use ($order, $state) {
+                $locked = Order::query()->lockForUpdate()->find($order->id);
 
-                if ($order->user && $order->course) {
-                    $this->enrollments->enroll($order->user, $order->course, 'safepay', $order);
+                if (! $locked) {
+                    return false;
                 }
-            }
 
-            return true;
+                $locked->gateway_state = $state;
+
+                if ($locked->isPaid()) {
+                    $locked->save();
+                    $this->coupons->markRedeemed($locked);
+                    $this->commissions->createForPaidOrder($locked);
+
+                    return true;
+                }
+
+                $locked->status = Order::STATUS_PAID;
+                $locked->paid_at = now();
+                $locked->failure_reason = null;
+                $locked->save();
+
+                $this->coupons->markRedeemed($locked);
+                $this->commissions->createForPaidOrder($locked);
+
+                if ($locked->user && $locked->course) {
+                    $this->enrollments->enroll($locked->user, $locked->course, 'safepay', $locked);
+                }
+
+                return true;
+            });
+
+            $order->refresh();
+
+            return $paid;
         }
 
         if (in_array($state, ['TRACKER_CANCELLED', 'TRACKER_EXPIRED'], true)) {
-            $order->status = Order::STATUS_CANCELLED;
-            $order->save();
+            DB::transaction(function () use ($order, $state) {
+                $locked = Order::query()->lockForUpdate()->find($order->id);
+
+                if (! $locked) {
+                    return;
+                }
+
+                if (in_array($locked->status, [Order::STATUS_PAID, Order::STATUS_FAILED], true)) {
+                    if ($locked->isPaid()) {
+                        Log::warning('Ignored late Safepay cancellation for an already paid order', [
+                            'order' => $locked->reference,
+                            'state' => $state,
+                        ]);
+                    }
+
+                    return;
+                }
+
+                if ($locked->status === Order::STATUS_PENDING) {
+                    $locked->update([
+                        'gateway_state' => $state,
+                        'status' => Order::STATUS_CANCELLED,
+                    ]);
+                    $this->coupons->release($locked);
+
+                    return;
+                }
+
+                $locked->update(['gateway_state' => $state]);
+            });
+
+            $order->refresh();
+
+            return false;
         }
+
+        DB::transaction(function () use ($order, $state) {
+            $locked = Order::query()->lockForUpdate()->find($order->id);
+
+            if (! $locked || $locked->status !== Order::STATUS_PENDING) {
+                return;
+            }
+
+            $locked->update(['gateway_state' => $state]);
+        });
+
+        $order->refresh();
 
         return false;
     }
 
     public function markCancelled(?Order $order): void
     {
-        if ($order && $order->status === Order::STATUS_PENDING) {
-            $order->update(['status' => Order::STATUS_CANCELLED]);
+        if (! $order) {
+            return;
         }
+
+        DB::transaction(function () use ($order) {
+            $locked = Order::query()->lockForUpdate()->find($order->id);
+
+            if (! $locked || $locked->status !== Order::STATUS_PENDING) {
+                return;
+            }
+
+            $locked->update(['status' => Order::STATUS_CANCELLED]);
+            $this->coupons->release($locked);
+        });
+
+        $order->refresh();
     }
 
     public function findOpenOrder(User $user, Course $course): ?Order
@@ -148,7 +309,7 @@ class PaymentService
             ->where('user_id', $user->id)
             ->where('course_id', $course->id)
             ->where('status', Order::STATUS_PENDING)
-            ->where('created_at', '>=', now()->subHours(2))
+            ->where('created_at', '>=', now()->subHours(CouponService::RESERVATION_TTL_HOURS))
             ->latest()
             ->first();
     }

@@ -6,6 +6,7 @@ use App\Models\LectureProgress;
 use App\Models\LectureVideo;
 use App\Models\User;
 use App\Services\LectureStreamService;
+use App\Services\PermissionService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -182,6 +183,10 @@ class LectureStreamController extends Controller
      */
     public function adminPlaybackUrl(LectureVideo $video): JsonResponse
     {
+        if (! $this->adminCanAccessLecture($video)) {
+            abort(403, 'Your staff account is not authorized for this lecture.');
+        }
+
         if ($video->status !== 'ready' || (! $video->hls_path && ! $video->original_path)) {
             return response()->json([
                 'ready' => false,
@@ -202,7 +207,11 @@ class LectureStreamController extends Controller
     protected function authorizeView(Request $request, LectureVideo $video): void
     {
         if ($request->session()->has('admin_user')) {
-            return;
+            if ($this->adminCanAccessLecture($video)) {
+                return;
+            }
+
+            abort(403, 'Your staff account is not authorized for this lecture.');
         }
 
         $user = Auth::user();
@@ -225,5 +234,26 @@ class LectureStreamController extends Controller
         if (! $allowed) {
             abort(403, 'You are not allowed to watch this lecture.');
         }
+    }
+
+    protected function adminCanAccessLecture(LectureVideo $video): bool
+    {
+        $rbac = app(PermissionService::class);
+        $rbac->flushCache();
+        $actor = $rbac->actingAdmin();
+
+        if (! $actor || ! $rbac->isActiveStaff($actor) || ! $rbac->can($actor, 'courses.view')) {
+            return false;
+        }
+
+        if ($rbac->hasFullDataScope($actor)) {
+            return true;
+        }
+
+        if ($rbac->canAccessRecord($video, $actor)) {
+            return true;
+        }
+
+        return $video->course ? $rbac->canAccessRecord($video->course, $actor) : false;
     }
 }

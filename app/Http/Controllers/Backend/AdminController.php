@@ -11,6 +11,7 @@ use App\Models\MockTestQuestion;
 use App\Models\SiteContent;
 use App\Models\TestAttempt;
 use App\Models\User;
+use App\Services\PermissionService;
 use App\Services\SiteContentService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Schema;
@@ -18,6 +19,10 @@ use Illuminate\Support\Str;
 
 class AdminController extends Controller
 {
+    public function __construct(protected PermissionService $rbac)
+    {
+    }
+
     /**
      * Show Admin Login Page
      */
@@ -35,6 +40,8 @@ class AdminController extends Controller
      */
     public function login(Request $request)
     {
+        $this->rbac->flushCache();
+
         $request->validate([
             'email' => 'required|email',
             'password' => 'required|string',
@@ -45,45 +52,43 @@ class AdminController extends Controller
 
         // Database-only authentication (no fallback credentials).
         $isAuthenticated = false;
-        $adminName = 'Dr. M. Ahmad';
-        $adminRole = 'admin';
-        $adminPermissions = [];
+        $user = null;
+        $role = null;
 
         try {
             $user = \App\Models\User::where('email', $email)->first();
             if (
                 $user
-                && in_array($user->role, array_keys(config('staff.roles', [])), true)
-                && $user->is_active !== false
+                && $user->role !== 'sales_agent'
+                && $this->rbac->isActiveStaff($user)
                 && \Illuminate\Support\Facades\Hash::check($password, $user->password)
             ) {
                 $isAuthenticated = true;
-                $adminName = $user->name ?: $adminName;
-                $adminRole = $user->role;
-                $adminPermissions = (array) ($user->permissions ?? []);
+                $role = $this->rbac->role($user->role);
             }
         } catch (\Throwable $e) {
             $isAuthenticated = false;
         }
 
-        if ($isAuthenticated) {
+        if ($isAuthenticated && $user) {
             $request->session()->regenerate();
-
-            $displayRole = $adminRole === 'admin'
-                ? 'Chief Administrator'
-                : (config('staff.roles.' . $adminRole) ?? ucfirst($adminRole));
 
             session([
                 'admin_user' => [
-                    'name' => $adminName,
+                    'name' => $user->name ?: 'Staff Member',
                     'email' => $email,
-                    'role' => $displayRole,
-                    'role_key' => $adminRole,
-                    'permissions' => $adminPermissions,
+                    'role' => $this->rbac->displayRole($user->role),
+                    'role_key' => $user->role,
+                    'permissions' => $this->rbac->effectivePermissions($user, $role),
+                    'is_super_admin' => $this->rbac->isSuperAdmin($user),
+                    'data_scope' => $this->rbac->dataScope($user, $role),
                     'avatar' => 'frontend/img/team/team_2_1.jpg',
                     'logged_in_at' => now()->format('M d, Y h:i A'),
                 ],
             ]);
+
+            $user->last_login_at = now();
+            $user->save();
 
             return redirect()->intended(route('admin.dashboard'))->with('success', 'Authentication successful. Welcome to DoctorsInn Admin Studio!');
         }
@@ -98,8 +103,8 @@ class AdminController extends Controller
      */
     public function logout(Request $request)
     {
-        session()->forget('admin_user');
-        $request->session()->invalidate();
+        $request->session()->forget('admin_user');
+        $request->session()->regenerate();
         $request->session()->regenerateToken();
 
         return redirect()->route('admin.login')->with('success', 'You have been securely signed out of the Admin Studio.');
@@ -110,57 +115,115 @@ class AdminController extends Controller
      */
     public function dashboard()
     {
-        $courses = SiteContentService::getAllCourses();
-        $tests = SiteContentService::getAllTests();
-        $resources = SiteContentService::getAllResources();
-        $blogs = SiteContentService::getAllBlogs();
+        $actor = $this->rbac->actingAdmin();
+        $fullScope = $actor && $this->rbac->hasFullDataScope($actor);
+
+        $canViewCourses = $actor && $this->rbac->can($actor, 'courses.view');
+        $canViewTests = $actor && $this->rbac->can($actor, 'tests.view');
+        $canViewLibrary = $actor && $this->rbac->can($actor, 'library.view');
+        $canViewStudents = $actor && $this->rbac->can($actor, 'students.view');
+
+        $courses = [];
+        if ($canViewCourses) {
+            $courseQuery = Course::query()->where('is_active', true);
+            $this->rbac->scopeQuery($courseQuery, $actor);
+            $courses = $courseQuery
+                ->orderBy('sort_order')
+                ->orderBy('id')
+                ->get()
+                ->mapWithKeys(fn ($c) => [$c->slug => $c->toFrontendArray()])
+                ->toArray();
+        }
 
         $hasAttempts = Schema::hasTable('test_attempts');
-
-        $totalStudents = User::where('role', 'student')->count();
-        $totalAttempts = $hasAttempts ? TestAttempt::count() : 0;
-        $totalDownloads = ElibraryResource::sum('downloads');
-
-        $recentAttempts = $hasAttempts
-            ? TestAttempt::with('user')->orderByDesc('created_at')->limit(4)->get()
-            : collect();
-
-        $examCounts = User::where('role', 'student')
-            ->selectRaw('LOWER(COALESCE(target_exam, ?)) as exam, COUNT(*) as total', ['mdcat'])
-            ->groupBy('exam')
-            ->pluck('total', 'exam')
-            ->toArray();
-
-        $examBuckets = ['mdcat' => 0, 'nums' => 0, 'army' => 0];
-        foreach ($examCounts as $exam => $count) {
-            $key = 'mdcat';
-            if (str_contains((string) $exam, 'nums')) {
-                $key = 'nums';
-            } elseif (str_contains((string) $exam, 'army') || str_contains((string) $exam, 'amc')) {
-                $key = 'army';
-            }
-            $examBuckets[$key] += (int) $count;
-        }
-        $examTotal = array_sum($examBuckets);
-        $examDistribution = [];
-        foreach ($examBuckets as $key => $count) {
-            $examDistribution[$key] = $examTotal > 0 ? (int) round(($count / $examTotal) * 100) : 0;
-        }
 
         $months = collect();
         for ($i = 6; $i >= 0; $i--) {
             $months->push(now()->startOfMonth()->subMonths($i));
         }
-        $attemptSeries = $months->map(function ($month) use ($hasAttempts) {
-            return $hasAttempts
-                ? TestAttempt::whereBetween('created_at', [$month, $month->copy()->endOfMonth()])->count()
-                : 0;
-        })->all();
-        $studentSeries = $months->map(function ($month) {
-            return User::where('role', 'student')
-                ->whereBetween('created_at', [$month, $month->copy()->endOfMonth()])
-                ->count();
-        })->all();
+
+        $totalStudents = 0;
+        $examDistribution = ['mdcat' => 0, 'nums' => 0, 'army' => 0];
+        $studentSeries = array_fill(0, $months->count(), 0);
+
+        if ($canViewStudents) {
+            $studentBase = User::query()->where('role', 'student');
+            if (! $fullScope) {
+                $studentBase->whereHas('enrollments.course', function ($courseQuery) use ($actor) {
+                    $this->rbac->scopeQuery($courseQuery, $actor);
+                });
+            }
+
+            $totalStudents = (clone $studentBase)->count();
+
+            $examCounts = (clone $studentBase)
+                ->selectRaw('LOWER(COALESCE(target_exam, ?)) as exam, COUNT(*) as total', ['mdcat'])
+                ->groupBy('exam')
+                ->pluck('total', 'exam')
+                ->toArray();
+
+            $examBuckets = ['mdcat' => 0, 'nums' => 0, 'army' => 0];
+            foreach ($examCounts as $exam => $count) {
+                $key = 'mdcat';
+                if (str_contains((string) $exam, 'nums')) {
+                    $key = 'nums';
+                } elseif (str_contains((string) $exam, 'army') || str_contains((string) $exam, 'amc')) {
+                    $key = 'army';
+                }
+                $examBuckets[$key] += (int) $count;
+            }
+            $examTotal = array_sum($examBuckets);
+            foreach ($examBuckets as $key => $count) {
+                $examDistribution[$key] = $examTotal > 0 ? (int) round(($count / $examTotal) * 100) : 0;
+            }
+
+            $studentSeries = $months->map(function ($month) use ($studentBase) {
+                return (clone $studentBase)
+                    ->whereBetween('created_at', [$month, $month->copy()->endOfMonth()])
+                    ->count();
+            })->all();
+        }
+
+        $totalAttempts = 0;
+        $attemptSeries = array_fill(0, $months->count(), 0);
+        $recentAttempts = collect();
+
+        if ($canViewTests && $hasAttempts) {
+            $attemptBase = TestAttempt::query();
+            if (! $fullScope) {
+                $attemptBase->whereHas('mockTest', function ($testQuery) use ($actor) {
+                    $this->rbac->scopeQuery($testQuery, $actor);
+                });
+            }
+
+            $totalAttempts = (clone $attemptBase)->count();
+
+            $attemptSeries = $months->map(function ($month) use ($attemptBase) {
+                return (clone $attemptBase)
+                    ->whereBetween('created_at', [$month, $month->copy()->endOfMonth()])
+                    ->count();
+            })->all();
+
+            if ($canViewStudents) {
+                $recentQuery = (clone $attemptBase)->with('user');
+                if (! $fullScope) {
+                    $recentQuery->whereHas('user', function ($userQuery) use ($actor) {
+                        $userQuery->where('role', 'student')
+                            ->whereHas('enrollments.course', function ($courseQuery) use ($actor) {
+                                $this->rbac->scopeQuery($courseQuery, $actor);
+                            });
+                    });
+                }
+                $recentAttempts = $recentQuery->orderByDesc('created_at')->limit(4)->get();
+            }
+        }
+
+        $totalDownloads = 0;
+        if ($canViewLibrary) {
+            $resourceQuery = ElibraryResource::query();
+            $this->rbac->scopeQuery($resourceQuery, $actor);
+            $totalDownloads = (int) $resourceQuery->sum('downloads');
+        }
 
         $chartData = [
             'labels' => $months->map(fn ($m) => $m->format('M'))->all(),
@@ -170,10 +233,15 @@ class AdminController extends Controller
             'exam_labels' => ['MDCAT', 'NUMS', 'Army/AMC'],
         ];
 
+        $tests = [];
+        $resources = [];
+        $blogs = [];
+
         return view('backend.dashboard', compact(
             'courses', 'tests', 'resources', 'blogs',
             'totalStudents', 'totalAttempts', 'totalDownloads',
-            'recentAttempts', 'examDistribution', 'chartData'
+            'recentAttempts', 'examDistribution', 'chartData',
+            'canViewCourses', 'canViewTests', 'canViewLibrary', 'canViewStudents'
         ));
     }
 
@@ -182,7 +250,10 @@ class AdminController extends Controller
      */
     public function courses()
     {
-        $courses = Course::query()
+        $query = Course::query();
+        $this->rbac->scopeQuery($query);
+
+        $courses = $query
             ->orderBy('sort_order')
             ->orderBy('id')
             ->get()
@@ -209,6 +280,7 @@ class AdminController extends Controller
         if (!$course) {
             return redirect()->route('admin.courses')->with('error', 'Course not found in database.');
         }
+        abort_unless($this->rbac->canAccessRecord($course), 403, 'You do not have access to this course.');
         return view('backend.courses.create', ['course' => $course, 'maxUploadMb' => $this->uploadLimitMb()]);
     }
 
@@ -311,29 +383,49 @@ class AdminController extends Controller
         }
 
         $existing = Course::where('slug', $slug)->first();
+        $actor = $this->rbac->actingAdmin();
+        if ($existing) {
+            abort_unless(
+                $actor && $this->rbac->can($actor, 'courses.edit') && $this->rbac->canAccessRecord($existing, $actor),
+                403,
+                'You are not authorized to edit this course.'
+            );
+        } else {
+            abort_unless(
+                $actor && $this->rbac->can($actor, 'courses.create'),
+                403,
+                'You are not authorized to create a course.'
+            );
+        }
+
         $finalImage = $imagePath ?: ($existing ? $existing->image : 'frontend/img/course/course1-1.jpg');
 
-        Course::updateOrCreate(
-            ['slug' => $slug],
-            [
-                'title' => $request->title,
-                'category' => $category,
-                'category_name' => $catMap[$category] ?? strtoupper($category),
-                'price' => $request->price,
-                'original_price' => $request->input('original_price'),
-                'duration' => $request->duration,
-                'lessons' => $lessonsBadge,
-                'students' => $request->input('students', '500+ Students'),
-                'instructor' => $request->input('instructor', 'DoctorsInn Medical Faculty Panel'),
-                'success_badge' => $request->input('success_badge', '300+ Qualifiers in Top Medical Colleges'),
-                'overview' => $request->input('overview', 'Structured medical entry test preparation batch.'),
-                'image' => $finalImage,
-                'detail_image' => $finalImage,
-                'curriculum' => $curriculum,
-                'is_featured' => true,
-                'is_active' => true,
-            ]
-        );
+        $payload = [
+            'title' => $request->title,
+            'category' => $category,
+            'category_name' => $catMap[$category] ?? strtoupper($category),
+            'price' => $request->price,
+            'original_price' => $request->input('original_price'),
+            'duration' => $request->duration,
+            'lessons' => $lessonsBadge,
+            'students' => $request->input('students', '500+ Students'),
+            'instructor' => $request->input('instructor', 'DoctorsInn Medical Faculty Panel'),
+            'success_badge' => $request->input('success_badge', '300+ Qualifiers in Top Medical Colleges'),
+            'overview' => $request->input('overview', 'Structured medical entry test preparation batch.'),
+            'image' => $finalImage,
+            'detail_image' => $finalImage,
+            'curriculum' => $curriculum,
+            'is_featured' => true,
+            'is_active' => true,
+        ];
+
+        if ($existing) {
+            $existing->fill($payload)->save();
+        } else {
+            $payload['slug'] = $slug;
+            $payload['created_by'] = $actor?->id;
+            Course::create($payload);
+        }
 
         SiteContentService::flushCache();
 
@@ -342,7 +434,11 @@ class AdminController extends Controller
 
     public function deleteCourse($slug)
     {
-        Course::where('slug', $slug)->delete();
+        $course = Course::where('slug', $slug)->first();
+        if ($course) {
+            abort_unless($this->rbac->canAccessRecord($course), 403, 'You do not have access to this course.');
+            $course->delete();
+        }
         SiteContentService::flushCache();
         return redirect()->route('admin.courses')->with('success', 'Course permanently removed from database.');
     }
@@ -392,17 +488,35 @@ class AdminController extends Controller
      */
     public function tests()
     {
-        $tests = SiteContentService::getAllTests();
+        $query = MockTest::query()->with('questionBank');
+        $this->rbac->scopeQuery($query);
 
-        $attemptCounts = TestAttempt::query()
+        $tests = $query
+            ->where('is_active', true)
+            ->orderBy('sort_order')
+            ->orderBy('id')
+            ->get()
+            ->mapWithKeys(fn ($t) => [$t->slug => $t->toFrontendArray()])
+            ->toArray();
+
+        $actor = $this->rbac->actingAdmin();
+        $fullScope = $actor && $this->rbac->hasFullDataScope($actor);
+        $attemptQuery = TestAttempt::query();
+        if (! $fullScope) {
+            $attemptQuery->whereHas('mockTest', function ($testQuery) use ($actor) {
+                $this->rbac->scopeQuery($testQuery, $actor);
+            });
+        }
+
+        $attemptCounts = (clone $attemptQuery)
             ->whereNotNull('mock_test_id')
             ->selectRaw('mock_test_id, count(*) as total')
             ->groupBy('mock_test_id')
             ->pluck('total', 'mock_test_id');
 
-        $totalAttempts = (int) TestAttempt::count();
+        $totalAttempts = (int) (clone $attemptQuery)->count();
         $passingRate = $totalAttempts > 0
-            ? round(TestAttempt::where('passed', true)->count() / $totalAttempts * 100, 1)
+            ? round((clone $attemptQuery)->where('passed', true)->count() / $totalAttempts * 100, 1)
             : 0.0;
         $questionBankSize = array_sum(array_map(fn ($t) => count($t['questions'] ?? []), $tests));
 
@@ -422,21 +536,43 @@ class AdminController extends Controller
         $catMap = ['mdcat' => 'MDCAT', 'nums' => 'NUMS', 'army' => 'Army / AMC'];
         $category = strtolower($request->category);
 
-        $test = MockTest::updateOrCreate(
-            ['slug' => $slug],
-            [
-                'title' => $request->title,
-                'category' => $category,
-                'category_name' => $catMap[$category] ?? strtoupper($category),
-                'badge' => $request->input('badge', 'High Yield'),
-                'duration_minutes' => (int) $request->duration_minutes,
-                'passing_percentage' => (int) $request->passing_percentage,
-                'marks_per_question' => (int) $request->input('marks_per_question', 1),
-                'difficulty' => $request->input('difficulty', 'Medium'),
-                'description' => $request->input('description', 'Medical mock test practice session.'),
-                'is_active' => true,
-            ]
-        );
+        $existing = MockTest::where('slug', $slug)->first();
+        $actor = $this->rbac->actingAdmin();
+        if ($existing) {
+            abort_unless(
+                $actor && $this->rbac->can($actor, 'tests.edit') && $this->rbac->canAccessRecord($existing, $actor),
+                403,
+                'You are not authorized to edit this mock test.'
+            );
+        } else {
+            abort_unless(
+                $actor && $this->rbac->can($actor, 'tests.create'),
+                403,
+                'You are not authorized to create a mock test.'
+            );
+        }
+
+        $payload = [
+            'title' => $request->title,
+            'category' => $category,
+            'category_name' => $catMap[$category] ?? strtoupper($category),
+            'badge' => $request->input('badge', 'High Yield'),
+            'duration_minutes' => (int) $request->duration_minutes,
+            'passing_percentage' => (int) $request->passing_percentage,
+            'marks_per_question' => (int) $request->input('marks_per_question', 1),
+            'difficulty' => $request->input('difficulty', 'Medium'),
+            'description' => $request->input('description', 'Medical mock test practice session.'),
+            'is_active' => true,
+        ];
+
+        if ($existing) {
+            $existing->fill($payload)->save();
+            $test = $existing;
+        } else {
+            $payload['slug'] = $slug;
+            $payload['created_by'] = $actor?->id;
+            $test = MockTest::create($payload);
+        }
 
         return redirect()
             ->route('admin.tests.questions', $test->slug)
@@ -446,6 +582,7 @@ class AdminController extends Controller
     public function testQuestions(string $slug)
     {
         $test = MockTest::where('slug', $slug)->firstOrFail();
+        abort_unless($this->rbac->canAccessRecord($test), 403, 'You do not have access to this mock test.');
         $questions = $test->questionBank()->get();
 
         $editing = null;
@@ -459,6 +596,7 @@ class AdminController extends Controller
     public function storeQuestion(Request $request, string $slug)
     {
         $test = MockTest::where('slug', $slug)->firstOrFail();
+        abort_unless($this->rbac->canAccessRecord($test), 403, 'You do not have access to this mock test.');
         $data = $this->validatedQuestion($request);
         $data['sort_order'] = $request->filled('sort_order')
             ? (int) $request->input('sort_order')
@@ -476,6 +614,7 @@ class AdminController extends Controller
     {
         $test = MockTest::where('slug', $slug)->firstOrFail();
         abort_unless($question->mock_test_id === $test->id, 404);
+        abort_unless($this->rbac->canAccessRecord($test), 403, 'You do not have access to this mock test.');
 
         $data = $this->validatedQuestion($request);
         $data['sort_order'] = $request->filled('sort_order')
@@ -494,6 +633,7 @@ class AdminController extends Controller
     {
         $test = MockTest::where('slug', $slug)->firstOrFail();
         abort_unless($question->mock_test_id === $test->id, 404);
+        abort_unless($this->rbac->canAccessRecord($test), 403, 'You do not have access to this mock test.');
 
         $question->delete();
         $this->syncQuestionCount($test);
@@ -540,7 +680,11 @@ class AdminController extends Controller
 
     public function deleteTest($slug)
     {
-        MockTest::where('slug', $slug)->delete();
+        $test = MockTest::where('slug', $slug)->first();
+        if ($test) {
+            abort_unless($this->rbac->canAccessRecord($test), 403, 'You do not have access to this mock test.');
+            $test->delete();
+        }
         return redirect()->route('admin.tests')->with('success', 'Mock test deleted.');
     }
 
@@ -549,7 +693,17 @@ class AdminController extends Controller
      */
     public function elibrary()
     {
-        $resources = SiteContentService::getAllResources();
+        $query = ElibraryResource::query();
+        $this->rbac->scopeQuery($query);
+        $resources = $query
+            ->where('is_active', true)
+            ->orderBy('sort_order')
+            ->orderBy('id')
+            ->get()
+            ->map(fn ($r) => $r->toFrontendArray())
+            ->values()
+            ->all();
+
         return view('backend.elibrary.index', compact('resources'));
     }
 
@@ -563,6 +717,22 @@ class AdminController extends Controller
         ]);
 
         $slug = $request->input('slug') ?: Str::slug($request->title);
+
+        $existing = ElibraryResource::where('slug', $slug)->first();
+        $actor = $this->rbac->actingAdmin();
+        if ($existing) {
+            abort_unless(
+                $actor && $this->rbac->can($actor, 'library.edit') && $this->rbac->canAccessRecord($existing, $actor),
+                403,
+                'You are not authorized to edit this resource.'
+            );
+        } else {
+            abort_unless(
+                $actor && $this->rbac->can($actor, 'library.create'),
+                403,
+                'You are not authorized to create a resource.'
+            );
+        }
 
         $data = [
             'title' => $request->title,
@@ -603,7 +773,15 @@ class AdminController extends Controller
             }
         }
 
-        ElibraryResource::updateOrCreate(['slug' => $slug], $data);
+        if ($existing) {
+            $existing->fill($data)->save();
+        } else {
+            $data['slug'] = $slug;
+            $data['created_by'] = $actor?->id;
+            ElibraryResource::create($data);
+        }
+
+        SiteContentService::flushCache();
 
         return redirect()->route('admin.elibrary')->with('success', 'Resource "' . $request->title . '" published!');
     }
@@ -613,6 +791,7 @@ class AdminController extends Controller
         $resource = ElibraryResource::where('slug', $slug)->first();
 
         if ($resource) {
+            abort_unless($this->rbac->canAccessRecord($resource), 403, 'You do not have access to this resource.');
             $path = (string) $resource->file_path;
             if ($path !== '' && str_starts_with(str_replace('\\', '/', $path), 'uploads/elibrary/')) {
                 $absolute = public_path($path);
@@ -681,7 +860,17 @@ class AdminController extends Controller
      */
     public function blogs()
     {
-        $blogs = SiteContentService::getAllBlogs();
+        $query = Blog::query();
+        $this->rbac->scopeQuery($query);
+
+        $blogs = $query
+            ->where('is_published', true)
+            ->orderBy('sort_order')
+            ->orderBy('id')
+            ->get()
+            ->mapWithKeys(fn ($b) => [$b->slug => $b->toFrontendArray()])
+            ->toArray();
+
         return view('backend.blogs.index', compact('blogs'));
     }
 
@@ -696,6 +885,22 @@ class AdminController extends Controller
         ]);
 
         $slug = $request->input('slug') ?: Str::slug($request->title);
+        $existing = Blog::where('slug', $slug)->first();
+        $actor = $this->rbac->actingAdmin();
+        if ($existing) {
+            abort_unless(
+                $actor && $this->rbac->can($actor, 'blogs.edit') && $this->rbac->canAccessRecord($existing, $actor),
+                403,
+                'You are not authorized to edit this article.'
+            );
+        } else {
+            abort_unless(
+                $actor && $this->rbac->can($actor, 'blogs.create'),
+                403,
+                'You are not authorized to create an article.'
+            );
+        }
+
         $imagePath = $request->input('existing_image');
         if ($request->hasFile('image_file')) {
             $imagePath = SiteContentService::uploadImage($request->file('image_file'), 'blogs');
@@ -707,35 +912,47 @@ class AdminController extends Controller
             $paragraphs = ['Medical entry test preparation guide by DoctorsInn Academic Faculty.'];
         }
 
-        Blog::updateOrCreate(
-            ['slug' => $slug],
-            [
-                'title' => $request->title,
-                'category' => $request->category,
-                'short_description' => $request->input('short_description') ?: Str::limit($rawBody, 140),
-                'content' => $paragraphs,
-                'image' => $imagePath ?: 'frontend/img/blog/blog_1_1.jpg',
-                'read_time' => $request->input('read_time', '5 min read'),
-                'author' => [
-                    'name' => $request->input('author_name', 'DoctorsInn Academic Team'),
-                    'designation' => 'Senior Medical Mentors',
-                    'image' => 'frontend/img/blog/blog-author.jpg',
-                    'bio' => 'DoctorsInn provides high-yield MDCAT, NUMS & AMC entry test preparation, comprehensive mock series, and personalized mentorship across Pakistan.',
-                ],
-                'tags' => ['MDCAT', 'Preparation'],
-                'date_day' => date('d'),
-                'date_month' => date('M'),
-                'date_year' => date('Y'),
-                'is_published' => true,
-            ]
-        );
+        $payload = [
+            'title' => $request->title,
+            'category' => $request->category,
+            'short_description' => $request->input('short_description') ?: Str::limit($rawBody, 140),
+            'content' => $paragraphs,
+            'image' => $imagePath ?: 'frontend/img/blog/blog_1_1.jpg',
+            'read_time' => $request->input('read_time', '5 min read'),
+            'author' => [
+                'name' => $request->input('author_name', 'DoctorsInn Academic Team'),
+                'designation' => 'Senior Medical Mentors',
+                'image' => 'frontend/img/blog/blog-author.jpg',
+                'bio' => 'DoctorsInn provides high-yield MDCAT, NUMS & AMC entry test preparation, comprehensive mock series, and personalized mentorship across Pakistan.',
+            ],
+            'tags' => ['MDCAT', 'Preparation'],
+            'date_day' => date('d'),
+            'date_month' => date('M'),
+            'date_year' => date('Y'),
+            'is_published' => true,
+        ];
+
+        if ($existing) {
+            $existing->fill($payload)->save();
+        } else {
+            $payload['slug'] = $slug;
+            $payload['created_by'] = $actor?->id;
+            Blog::create($payload);
+        }
+
+        SiteContentService::flushCache();
 
         return redirect()->route('admin.blogs')->with('success', 'Article "' . $request->title . '" saved and published!');
     }
 
     public function deleteBlog($slug)
     {
-        Blog::where('slug', $slug)->delete();
+        $blog = Blog::where('slug', $slug)->first();
+        if ($blog) {
+            abort_unless($this->rbac->canAccessRecord($blog), 403, 'You do not have access to this article.');
+            $blog->delete();
+        }
+        SiteContentService::flushCache();
         return redirect()->route('admin.blogs')->with('success', 'Article deleted.');
     }
 
@@ -747,7 +964,20 @@ class AdminController extends Controller
         $search = trim((string) $request->query('search', ''));
         $hasAttempts = Schema::hasTable('test_attempts');
 
-        $query = User::query()->where('role', 'student');
+        $actor = $this->rbac->actingAdmin();
+        $fullScope = $actor && $this->rbac->hasFullDataScope($actor);
+        $studentScope = function ($query) use ($actor) {
+            $query->whereHas('enrollments.course', function ($courseQuery) use ($actor) {
+                $this->rbac->scopeQuery($courseQuery, $actor);
+            });
+        };
+
+        $baseQuery = User::query()->where('role', 'student');
+        if (! $fullScope) {
+            $studentScope($baseQuery);
+        }
+
+        $query = clone $baseQuery;
 
         if ($search !== '') {
             $query->where(function ($q) use ($search) {
@@ -764,11 +994,20 @@ class AdminController extends Controller
 
         $students = $query->orderByDesc('created_at')->paginate(15)->withQueryString();
 
+        $attemptBase = TestAttempt::query();
+        if (! $fullScope) {
+            $attemptBase->whereHas('user', function ($userQuery) use ($actor) {
+                $userQuery->whereHas('enrollments.course', function ($courseQuery) use ($actor) {
+                    $this->rbac->scopeQuery($courseQuery, $actor);
+                });
+            });
+        }
+
         $totals = [
-            'students' => User::where('role', 'student')->count(),
-            'attempts' => $hasAttempts ? TestAttempt::count() : 0,
-            'avg_score' => $hasAttempts ? round((float) TestAttempt::avg('percentage'), 1) : 0.0,
-            'active_today' => $hasAttempts ? TestAttempt::whereDate('created_at', today())->distinct('user_id')->count('user_id') : 0,
+            'students' => (clone $baseQuery)->count(),
+            'attempts' => $hasAttempts ? (clone $attemptBase)->count() : 0,
+            'avg_score' => $hasAttempts ? round((float) (clone $attemptBase)->avg('percentage'), 1) : 0.0,
+            'active_today' => $hasAttempts ? (clone $attemptBase)->whereDate('created_at', today())->distinct('user_id')->count('user_id') : 0,
         ];
 
         return view('backend.students.index', compact('students', 'totals', 'search'));

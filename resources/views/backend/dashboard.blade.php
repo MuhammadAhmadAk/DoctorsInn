@@ -13,15 +13,18 @@
             <i class="fa-solid fa-file-export"></i>
             <span>Export Analytics</span>
         </button>
+        @if ($canViewCourses)
         <a href="{{ route('admin.courses') }}" class="btn-adm btn-adm-primary">
             <i class="fa-solid fa-bolt"></i>
             <span>Quick Action</span>
         </a>
+        @endif
     </div>
 </div>
 
 <!-- Key Stat Cards -->
 <div class="row g-3 mb-3">
+    @if ($canViewStudents)
     <!-- Stat 1: Students -->
     <div class="col-xl-3 col-sm-6">
         <div class="stat-card">
@@ -38,7 +41,9 @@
             </div>
         </div>
     </div>
+    @endif
 
+    @if ($canViewCourses)
     <!-- Stat 2: Active Courses -->
     <div class="col-xl-3 col-sm-6">
         <div class="stat-card">
@@ -55,7 +60,9 @@
             </div>
         </div>
     </div>
+    @endif
 
+    @if ($canViewTests)
     <!-- Stat 3: Mock Tests Attempted -->
     <div class="col-xl-3 col-sm-6">
         <div class="stat-card">
@@ -72,7 +79,9 @@
             </div>
         </div>
     </div>
+    @endif
 
+    @if ($canViewLibrary)
     <!-- Stat 4: E-Library Downloads -->
     <div class="col-xl-3 col-sm-6">
         <div class="stat-card">
@@ -81,7 +90,7 @@
                 <h3 class="number">{{ number_format($totalDownloads) }}</h3>
                 <div class="growth up">
                     <i class="fa-solid fa-file-pdf"></i>
-                    <span>Tracked across all resources</span>
+                    <span>Tracked across your accessible resources</span>
                 </div>
             </div>
             <div class="stat-icon info">
@@ -89,11 +98,14 @@
             </div>
         </div>
     </div>
+    @endif
 </div>
 
 <!-- Charts Row -->
+@if ($canViewStudents || $canViewTests)
 <div class="row g-3 mb-3">
     <!-- Main Trend Chart -->
+    @if ($canViewTests || $canViewStudents)
     <div class="col-xl-8">
         <div class="adm-card h-100">
             <div class="adm-card-header">
@@ -112,7 +124,9 @@
             </div>
         </div>
     </div>
+    @endif
 
+    @if ($canViewStudents)
     <!-- Doughnut Category Chart -->
     <div class="col-xl-4">
         <div class="adm-card h-100">
@@ -139,10 +153,13 @@
             </div>
         </div>
     </div>
+    @endif
 </div>
+@endif
 
 <!-- Tables Row -->
 <div class="row g-3">
+    @if ($canViewTests && $canViewStudents)
     <!-- Recent Mock Test Attempts -->
     <div class="col-xl-7">
         <div class="adm-card">
@@ -204,7 +221,9 @@
             </div>
         </div>
     </div>
+    @endif
 
+    @if ($canViewCourses)
     <!-- Active Courses Quick View -->
     <div class="col-xl-5">
         <div class="adm-card">
@@ -251,6 +270,7 @@
             </div>
         </div>
     </div>
+    @endif
 </div>
 @endsection
 
@@ -258,69 +278,75 @@
 <script>
 document.addEventListener('DOMContentLoaded', function () {
     // 1. Engagement Chart (Line & Bar)
-    const ctx1 = document.getElementById('engagementChart').getContext('2d');
-    new Chart(ctx1, {
-        type: 'line',
-        data: {
-            labels: @json($chartData['labels']),
-            datasets: [
-                {
-                    label: 'Mock Tests Taken',
-                    data: @json($chartData['attempts']),
-                    borderColor: '#5C32FF',
-                    backgroundColor: 'rgba(92, 50, 255, 0.08)',
-                    tension: 0.4,
-                    fill: true,
-                    pointBackgroundColor: '#5C32FF',
-                    pointRadius: 4,
-                },
-                {
-                    label: 'New Students',
-                    data: @json($chartData['students']),
-                    borderColor: '#EFAC06',
-                    backgroundColor: 'transparent',
-                    borderDash: [5, 5],
-                    tension: 0.4,
-                    pointBackgroundColor: '#EFAC06',
-                    pointRadius: 4,
-                }
-            ]
-        },
-        options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            plugins: {
-                legend: { position: 'top', labels: { boxWidth: 12, font: { family: 'Plus Jakarta Sans', weight: '600' } } }
+    const engagementCanvas = document.getElementById('engagementChart');
+    if (engagementCanvas) {
+        const ctx1 = engagementCanvas.getContext('2d');
+        new Chart(ctx1, {
+            type: 'line',
+            data: {
+                labels: @json($chartData['labels']),
+                datasets: [
+                    {
+                        label: 'Mock Tests Taken',
+                        data: @json($chartData['attempts']),
+                        borderColor: '#5C32FF',
+                        backgroundColor: 'rgba(92, 50, 255, 0.08)',
+                        tension: 0.4,
+                        fill: true,
+                        pointBackgroundColor: '#5C32FF',
+                        pointRadius: 4,
+                    },
+                    {
+                        label: 'New Students',
+                        data: @json($chartData['students']),
+                        borderColor: '#EFAC06',
+                        backgroundColor: 'transparent',
+                        borderDash: [5, 5],
+                        tension: 0.4,
+                        pointBackgroundColor: '#EFAC06',
+                        pointRadius: 4,
+                    }
+                ]
             },
-            scales: {
-                y: { grid: { color: '#F1F5F9' }, ticks: { font: { family: 'Plus Jakarta Sans' } } },
-                x: { grid: { display: false }, ticks: { font: { family: 'Plus Jakarta Sans' } } }
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { position: 'top', labels: { boxWidth: 12, font: { family: 'Plus Jakarta Sans', weight: '600' } } }
+                },
+                scales: {
+                    y: { grid: { color: '#F1F5F9' }, ticks: { font: { family: 'Plus Jakarta Sans' } } },
+                    x: { grid: { display: false }, ticks: { font: { family: 'Plus Jakarta Sans' } } }
+                }
             }
-        }
-    });
+        });
+    }
 
     // 2. Exam Distribution Doughnut Chart
-    const ctx2 = document.getElementById('examDistChart').getContext('2d');
-    new Chart(ctx2, {
-        type: 'doughnut',
-        data: {
-            labels: @json($chartData['exam_labels']),
-            datasets: [{
-                data: @json($chartData['exam_distribution']),
-                backgroundColor: ['#5C32FF', '#EFAC06', '#10B981'],
-                borderWidth: 0,
-                hoverOffset: 6
-            }]
-        },
-        options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            cutout: '72%',
-            plugins: {
-                legend: { display: false }
+    const examCanvas = document.getElementById('examDistChart');
+    if (examCanvas) {
+        const ctx2 = examCanvas.getContext('2d');
+        new Chart(ctx2, {
+            type: 'doughnut',
+            data: {
+                labels: @json($chartData['exam_labels']),
+                datasets: [{
+                    data: @json($chartData['exam_distribution']),
+                    backgroundColor: ['#5C32FF', '#EFAC06', '#10B981'],
+                    borderWidth: 0,
+                    hoverOffset: 6
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                cutout: '72%',
+                plugins: {
+                    legend: { display: false }
+                }
             }
-        }
-    });
+        });
+    }
 });
 </script>
 @endsection

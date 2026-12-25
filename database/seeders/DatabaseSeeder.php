@@ -19,7 +19,7 @@ class DatabaseSeeder extends Seeder
             [
                 'name' => 'Dr. M. Ahmad',
                 'phone' => '+92 300 1234567',
-                'role' => 'admin',
+                'role' => 'super_admin',
                 'avatar' => 'frontend/img/team/team_2_1.jpg',
                 'password' => Hash::make('admin123'),
                 'email_verified_at' => now(),
