@@ -8,6 +8,9 @@ use App\Models\ElibraryResource;
 use App\Models\MockTest;
 use App\Models\Notification;
 use App\Models\TestAttempt;
+use App\Services\CourseHandoutService;
+use App\Services\EnrollmentService;
+use App\Services\PermissionService;
 use App\Services\SiteContentService;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -282,12 +285,22 @@ class RouteController extends Controller
 
     public function Frontend_DownloadHandout($file)
     {
+        $file = (string) $file;
+        if ($file === '' || basename($file) !== $file || ! preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]*\.(pdf|docx?|pptx?|zip)$/i', $file)) {
+            abort(404);
+        }
+
+        $owningCourses = app(CourseHandoutService::class)->owningCourses($file);
+        if ($owningCourses->isEmpty()) {
+            abort(404);
+        }
+
         $hasAdminSession = session()->has('admin_user');
         $rbac = null;
         $admin = null;
 
         if ($hasAdminSession) {
-            $rbac = app(\App\Services\PermissionService::class);
+            $rbac = app(PermissionService::class);
             $rbac->flushCache();
             $admin = $rbac->actingAdmin();
             $adminAllowed = $admin && $rbac->isActiveStaff($admin) && (
@@ -298,16 +311,24 @@ class RouteController extends Controller
             if (! $adminAllowed) {
                 abort(403, 'Your staff account is not authorized to download course handouts.');
             }
+            $canManageOwner = $owningCourses->contains(
+                fn ($course) => $rbac->canAccessRecord($course, $admin)
+            );
+            if (! $canManageOwner) {
+                abort(403, 'You do not have access to the course that owns this handout.');
+            }
         } elseif (! auth()->check()) {
             return redirect()->route('login', ['redirect' => route('course.handout', ['file' => $file])])
                 ->with('warning', 'Please log in to your student account to download this handout.');
-        } elseif (! auth()->user()->hasLearningAccess()) {
-            abort(403, 'Your course access has expired. Renew access to a course to download course handouts.');
-        }
-
-        $file = (string) $file;
-        if ($file === '' || basename($file) !== $file || ! preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]*\.(pdf|docx?|pptx?|zip)$/i', $file)) {
-            abort(404);
+        } else {
+            $student = auth()->user();
+            $enrollmentService = app(EnrollmentService::class);
+            $hasCourseAccess = $owningCourses->contains(
+                fn ($course) => $enrollmentService->userCanAccess($student, (int) $course->id)
+            );
+            if (! $hasCourseAccess) {
+                abort(403, 'You need an active enrollment in the course that owns this handout to download it.');
+            }
         }
 
         $privatePath = $this->resolveLearningFile('handouts/' . $file, 'handouts');

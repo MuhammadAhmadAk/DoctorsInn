@@ -25,6 +25,11 @@ class Course extends Model
         return $this->hasMany(CourseReview::class);
     }
 
+    public function handouts(): HasMany
+    {
+        return $this->hasMany(CourseHandout::class);
+    }
+
     /**
      * Course prices are stored as display strings ("Free", "Rs 12,000").
      * Return the numeric amount in paisa (PKR * 100) for the gateway.

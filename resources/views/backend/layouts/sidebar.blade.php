@@ -73,6 +73,12 @@
             </a>
         </li>
         <li class="sidebar-item">
+            <a href="{{ route('admin.handouts') }}" class="sidebar-link {{ request()->routeIs('admin.handouts*') ? 'active' : '' }}">
+                <i class="fa-solid fa-paperclip"></i>
+                <span>Handouts</span>
+            </a>
+        </li>
+        <li class="sidebar-item">
             <a href="{{ route('admin.reviews') }}" class="sidebar-link {{ request()->routeIs('admin.reviews*') ? 'active' : '' }}">
                 <i class="fa-solid fa-comments"></i>
                 <span>Student Reviews</span>

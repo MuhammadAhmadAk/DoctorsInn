@@ -102,6 +102,7 @@ class LearningContentAccessTest extends TestCase
 
         $upload = $this->adminSession($admin)->post(route('admin.courses.uploadResource'), [
             'resource' => UploadedFile::fake()->create('chapter one.pdf', 16, 'application/pdf'),
+            'course_id' => $course->id,
         ]);
         $upload->assertOk()->assertJson(['success' => true]);
 
@@ -146,6 +147,223 @@ class LearningContentAccessTest extends TestCase
         $this->adminSession($admin)
             ->get(route('course.handout', ['file' => $filename]))
             ->assertOk();
+    }
+
+    public function test_handout_access_is_scoped_to_owning_course_and_unmapped_files_fail_closed(): void
+    {
+        Storage::fake('learning');
+        $admin = $this->makeSuperAdmin(['email' => 'b1-admin@example.com']);
+        $courseA = $this->makeCourse('b1-course-a', $admin->id);
+        $courseB = $this->makeCourse('b1-course-b', $admin->id);
+
+        Storage::disk('learning')->put('handouts/course-a-notes.pdf', '%PDF-1.4 course A');
+        Storage::disk('learning')->put('handouts/course-b-notes.pdf', '%PDF-1.4 course B');
+        Storage::disk('learning')->put('handouts/unmapped-notes.pdf', '%PDF-1.4 unmapped');
+
+        // Upload on a new course without course association stays unmapped (fail closed).
+        $upload = $this->adminSession($admin)->post(route('admin.courses.uploadResource'), [
+            'resource' => UploadedFile::fake()->create('orphan notes.pdf', 8, 'application/pdf'),
+        ]);
+        $upload->assertOk()->assertJson(['success' => true]);
+        $orphanFile = $upload->json('file');
+        $this->assertDatabaseMissing('course_handouts', ['file_name' => $orphanFile]);
+
+        $this->flushSession();
+        auth()->logout();
+
+        $studentA = $this->makeStudent('b1-student-a@example.com');
+        $this->enroll($studentA, $courseA->id);
+        $studentB = $this->makeStudent('b1-student-b@example.com');
+        $this->enroll($studentB, $courseB->id);
+        $neverEnrolled = $this->makeStudent('b1-never@example.com');
+
+        // Admin assigns ownership via the admin workflow.
+        $this->adminSession($admin)
+            ->post(route('admin.handouts.assign'), [
+                'file_name' => 'course-a-notes.pdf',
+                'course_id' => $courseA->id,
+            ])
+            ->assertSessionHas('success');
+        $this->assertDatabaseHas('course_handouts', [
+            'course_id' => $courseA->id,
+            'file_name' => 'course-a-notes.pdf',
+        ]);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'course.handout_mapped']);
+
+        $this->flushSession();
+        auth()->logout();
+        $this->adminSession($admin)
+            ->post(route('admin.handouts.assign'), [
+                'file_name' => 'course-b-notes.pdf',
+                'course_id' => $courseB->id,
+            ])
+            ->assertSessionHas('success');
+
+        // Admin cannot assign a missing or invalid file.
+        $this->adminSession($admin)
+            ->post(route('admin.handouts.assign'), [
+                'file_name' => 'missing.pdf',
+                'course_id' => $courseA->id,
+            ])
+            ->assertSessionHas('error');
+        $this->adminSession($admin)
+            ->post(route('admin.handouts.assign'), [
+                'file_name' => '../secret.pdf',
+                'course_id' => $courseA->id,
+            ])
+            ->assertSessionHas('error');
+
+        // Own-course access succeeds for each student.
+        $this->flushSession();
+        auth()->logout();
+        $this->actingAs($studentA)
+            ->get(route('course.handout', ['file' => 'course-a-notes.pdf']))
+            ->assertOk()
+            ->assertDownload('course-a-notes.pdf');
+        $this->flushSession();
+        auth()->logout();
+        $this->actingAs($studentB)
+            ->get(route('course.handout', ['file' => 'course-b-notes.pdf']))
+            ->assertOk()
+            ->assertDownload('course-b-notes.pdf');
+
+        // Cross-course access is denied.
+        $this->flushSession();
+        auth()->logout();
+        $this->actingAs($studentA)
+            ->get(route('course.handout', ['file' => 'course-b-notes.pdf']))
+            ->assertForbidden();
+
+        // Never-enrolled student is denied even for a mapped handout.
+        $this->flushSession();
+        auth()->logout();
+        $this->actingAs($neverEnrolled)
+            ->get(route('course.handout', ['file' => 'course-a-notes.pdf']))
+            ->assertForbidden();
+
+        // Expired and revoked enrollments are denied.
+        $expiredStudent = $this->makeStudent('b1-expired@example.com');
+        Enrollment::create([
+            'user_id' => $expiredStudent->id,
+            'course_id' => $courseA->id,
+            'status' => Enrollment::STATUS_ACTIVE,
+            'source' => 'manual',
+            'enrolled_at' => now()->subMonth(),
+            'expires_at' => now()->subDay(),
+        ]);
+        $this->flushSession();
+        auth()->logout();
+        $this->actingAs($expiredStudent)
+            ->get(route('course.handout', ['file' => 'course-a-notes.pdf']))
+            ->assertForbidden();
+
+        $revokedStudent = $this->makeStudent('b1-revoked@example.com');
+        $this->enroll($revokedStudent, $courseA->id, Enrollment::STATUS_REVOKED);
+        $this->flushSession();
+        auth()->logout();
+        $this->actingAs($revokedStudent)
+            ->get(route('course.handout', ['file' => 'course-a-notes.pdf']))
+            ->assertForbidden();
+
+        // Guest is redirected to login for a mapped handout.
+        $this->flushSession();
+        auth()->logout();
+        $this->get(route('course.handout', ['file' => 'course-a-notes.pdf']))
+            ->assertRedirect(route('login', ['redirect' => route('course.handout', ['file' => 'course-a-notes.pdf'])]));
+
+        // Unmapped files fail closed for students, guests and admins alike.
+        $this->flushSession();
+        auth()->logout();
+        $this->actingAs($studentA)
+            ->get(route('course.handout', ['file' => 'unmapped-notes.pdf']))
+            ->assertNotFound();
+        $this->flushSession();
+        auth()->logout();
+        $this->get(route('course.handout', ['file' => 'unmapped-notes.pdf']))
+            ->assertNotFound();
+        $this->flushSession();
+        auth()->logout();
+        $this->adminSession($admin)
+            ->get(route('course.handout', ['file' => 'unmapped-notes.pdf']))
+            ->assertNotFound();
+
+        // Scoped staff who does not own the course is denied both download and mapping.
+        $this->makeCustomRole('own_course_staff', ['courses.view', 'courses.edit'], ['data_scope' => 'own']);
+        $scopedStaff = $this->makeStaff('own_course_staff', ['email' => 'b1-scoped@example.com']);
+        $this->flushSession();
+        auth()->logout();
+        $this->adminSession($scopedStaff)
+            ->get(route('course.handout', ['file' => 'course-a-notes.pdf']))
+            ->assertForbidden();
+        $this->flushSession();
+        auth()->logout();
+        $this->adminSession($scopedStaff)
+            ->post(route('admin.handouts.assign'), [
+                'file_name' => 'unmapped-notes.pdf',
+                'course_id' => $courseA->id,
+            ])
+            ->assertForbidden();
+
+        // Handouts admin index renders for authorized staff.
+        $this->flushSession();
+        auth()->logout();
+        $this->adminSession($admin)
+            ->get(route('admin.handouts'))
+            ->assertOk()
+            ->assertSee('Course Handouts');
+
+        // Unassigning removes only the mapping and preserves the stored file.
+        $mapping = \App\Models\CourseHandout::where('file_name', 'course-a-notes.pdf')->firstOrFail();
+        $this->adminSession($admin)
+            ->delete(route('admin.handouts.destroy', $mapping))
+            ->assertSessionHas('success');
+        Storage::disk('learning')->assertExists('handouts/course-a-notes.pdf');
+        $this->flushSession();
+        auth()->logout();
+        $this->actingAs($studentA)
+            ->get(route('course.handout', ['file' => 'course-a-notes.pdf']))
+            ->assertNotFound();
+    }
+
+    public function test_saving_course_curriculum_maps_referenced_handouts_to_that_course(): void
+    {
+        Storage::fake('learning');
+        Storage::disk('learning')->put('handouts/chapter-guide.pdf', '%PDF-1.4 guide');
+        $admin = $this->makeSuperAdmin(['email' => 'b1-sync-admin@example.com']);
+
+        $curriculum = [[
+            'title' => 'Module 1',
+            'chapters' => [[
+                'title' => 'Chapter 1',
+                'topics' => [[
+                    'name' => 'Topic 1',
+                    'type' => 'lecture',
+                    'resources' => [[
+                        'name' => 'Chapter Guide',
+                        'url' => route('course.handout', ['file' => 'chapter-guide.pdf']),
+                        'type' => 'pdf',
+                    ]],
+                ]],
+            ]],
+        ]];
+
+        $this->adminSession($admin)
+            ->post(route('admin.courses.store'), [
+                'title' => 'Synced Course',
+                'category' => 'mdcat',
+                'price' => 'Free',
+                'duration' => '1 week',
+                'curriculum_json' => json_encode($curriculum),
+            ])
+            ->assertRedirect(route('admin.courses'));
+
+        $course = \App\Models\Course::where('slug', 'synced-course')->firstOrFail();
+        $this->assertDatabaseHas('course_handouts', [
+            'course_id' => $course->id,
+            'file_name' => 'chapter-guide.pdf',
+            'disk' => 'learning',
+            'uploaded_by' => $admin->id,
+        ]);
     }
 
     public function test_private_resource_replacement_and_deletion_cleanup_files_and_audit(): void

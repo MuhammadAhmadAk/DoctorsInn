@@ -7,6 +7,7 @@ use App\Http\Controllers\Backend\AdminBlogController;
 use App\Http\Controllers\Backend\AdminCertificateController;
 use App\Http\Controllers\Backend\AdminController;
 use App\Http\Controllers\Backend\AdminEnrollmentController;
+use App\Http\Controllers\Backend\AdminHandoutController;
 use App\Http\Controllers\Backend\AdminLectureController;
 use App\Http\Controllers\Backend\AdminOrderController;
 use App\Http\Controllers\Backend\AdminReviewController;
@@ -307,6 +308,11 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::post('/courses', [AdminController::class, 'storeCourse'])->middleware('admin.permission:courses.create|courses.edit')->name('courses.store');
         Route::delete('/courses/{slug}', [AdminController::class, 'deleteCourse'])->middleware('admin.permission:courses.delete')->name('courses.delete');
         Route::post('/courses/upload-resource', [AdminController::class, 'uploadCourseResource'])->middleware('admin.permission:courses.edit')->name('courses.uploadResource');
+
+        // Course handout ownership mapping (B1 course-specific access)
+        Route::get('/handouts', [AdminHandoutController::class, 'index'])->middleware('admin.permission:courses.view')->name('handouts');
+        Route::post('/handouts/assign', [AdminHandoutController::class, 'assign'])->middleware('admin.permission:courses.edit')->name('handouts.assign');
+        Route::delete('/handouts/{handout}', [AdminHandoutController::class, 'destroy'])->middleware('admin.permission:courses.edit')->name('handouts.destroy');
 
         // Lecture video library, processing status & secure preview
         Route::post('/lectures', [AdminLectureController::class, 'store'])->middleware('admin.permission:courses.edit')->name('lectures.store');

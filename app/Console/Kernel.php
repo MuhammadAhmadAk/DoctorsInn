@@ -19,6 +19,12 @@ class Kernel extends ConsoleKernel
         $schedule->command('announcements:publish-due')
             ->everyMinute()
             ->withoutOverlapping(10);
+
+        // Shared hosting cannot keep a long-lived worker alive, so drain one job per
+        // scheduler tick; retry_after in config/queue.php keeps long jobs single-run.
+        $schedule->command('queue:work --once --timeout=21600 --tries=2')
+            ->everyMinute()
+            ->withoutOverlapping(10);
     }
 
     /**

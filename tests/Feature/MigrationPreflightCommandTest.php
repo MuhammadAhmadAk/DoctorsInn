@@ -30,6 +30,11 @@ class MigrationPreflightCommandTest extends TestCase
         DB::table('migrations')->where('migration', $migration)->delete();
     }
 
+    private function expectedMigrationCount(): int
+    {
+        return count(glob(database_path('migrations/*.php')) ?: []);
+    }
+
     private function databaseSnapshot(): array
     {
         $schema = DB::select("SELECT type, name, tbl_name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name");
@@ -55,7 +60,7 @@ class MigrationPreflightCommandTest extends TestCase
 
         $this->assertSame(0, $exitCode, $output);
         $this->assertStringContainsString('No pending migrations.', $output);
-        $this->assertStringContainsString('[PASS] Migration repository exists: 37 migration(s) recorded', $output);
+        $this->assertStringContainsString('[PASS] Migration repository exists: ' . $this->expectedMigrationCount() . ' migration(s) recorded', $output);
         $this->assertStringContainsString('SQLite is supported for isolated tests only', $output);
         $this->assertStringContainsString('Read-only guarantee: no migrations were executed', $output);
     }
@@ -122,7 +127,7 @@ class MigrationPreflightCommandTest extends TestCase
 
         $this->assertSame(0, $exitCode, $output);
         $this->assertSame($before, $after);
-        $this->assertSame(37, DB::table('migrations')->count());
+        $this->assertSame($this->expectedMigrationCount(), DB::table('migrations')->count());
         $this->assertStringContainsString('no tables, columns, indexes or records were created, updated or deleted', $output);
     }
 

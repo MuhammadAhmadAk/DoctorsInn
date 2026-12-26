@@ -13,6 +13,7 @@ use App\Models\TestAttempt;
 use App\Models\User;
 use App\Services\AdminSessionService;
 use App\Services\AuditLogger;
+use App\Services\CourseHandoutService;
 use App\Services\PermissionService;
 use App\Services\SiteContentService;
 use App\Services\TwoFactorService;
@@ -27,7 +28,8 @@ class AdminController extends Controller
     public function __construct(
         protected PermissionService $rbac,
         protected AuditLogger $audit,
-        protected AdminSessionService $adminSession
+        protected AdminSessionService $adminSession,
+        protected CourseHandoutService $handouts
     ) {
     }
 
@@ -437,16 +439,21 @@ class AdminController extends Controller
         ];
 
         try {
-            DB::transaction(function () use ($existing, $payload, $slug, $actor, $before) {
+            $course = DB::transaction(function () use ($existing, $payload, $slug, $actor, $before) {
                 if ($existing) {
                     $existing->fill($payload)->save();
                     $this->audit->record('course.updated', $existing, $before, $this->courseSnapshot($existing));
+                    $saved = $existing;
                 } else {
                     $payload['slug'] = $slug;
                     $payload['created_by'] = $actor?->id;
-                    $course = Course::create($payload);
-                    $this->audit->record('course.created', $course, [], $this->courseSnapshot($course));
+                    $saved = Course::create($payload);
+                    $this->audit->record('course.created', $saved, [], $this->courseSnapshot($saved));
                 }
+
+                $this->handouts->syncFromCurriculum($saved, $actor);
+
+                return $saved;
             });
         } catch (\Throwable $e) {
             if ($uploadedPath) {
@@ -494,6 +501,7 @@ class AdminController extends Controller
     {
         $request->validate([
             'resource' => 'required|file|mimes:pdf,doc,docx,zip,ppt,pptx|max:102400',
+            'course_id' => 'nullable|integer|exists:courses,id',
         ]);
 
         if (!$request->hasFile('resource') || !$request->file('resource')->isValid()) {
@@ -512,6 +520,17 @@ class AdminController extends Controller
         $safeBase = Str::slug($originalName) ?: 'handout';
         $filename = $safeBase . '-' . time() . '-' . Str::random(10) . '.' . $extension;
 
+        $actor = $this->rbac->actingAdmin();
+        $mappedCourse = null;
+        if ($request->filled('course_id')) {
+            $mappedCourse = Course::find((int) $request->input('course_id'));
+            abort_unless(
+                $mappedCourse && $actor && $this->rbac->canAccessRecord($mappedCourse, $actor),
+                403,
+                'You are not authorized to upload handouts for this course.'
+            );
+        }
+
         $stored = Storage::disk('learning')->putFileAs('handouts', $file, $filename);
         if (! $stored) {
             return response()->json(['success' => false, 'message' => 'Unable to store the handout securely.'], 500);
@@ -522,10 +541,17 @@ class AdminController extends Controller
         $formattedSize = round($fileSizeBytes / 1024, 1) . ' KB';
         $secureUrl = route('course.handout', ['file' => $filename]);
 
-        $this->audit->record('course.handout_uploaded', 'CourseHandout', [], [
+        $mapping = $mappedCourse
+            ? $this->handouts->assign($mappedCourse, $filename, $actor, [
+                'original_name' => $file->getClientOriginalName(),
+            ])
+            : null;
+
+        $this->audit->record('course.handout_uploaded', $mapping ?: 'CourseHandout', [], [
             'filename' => $filename,
             'original_name' => $file->getClientOriginalName(),
             'size_bytes' => $fileSizeBytes,
+            'course_id' => $mappedCourse?->id,
         ], [
             'storage' => 'learning',
         ]);

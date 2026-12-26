@@ -2845,6 +2845,7 @@ function uploadHandoutPdf(file) {
     const formData = new FormData();
     formData.append('resource', file);
     formData.append('_token', '{{ csrf_token() }}');
+    if (COURSE_STUDIO_ID) formData.append('course_id', COURSE_STUDIO_ID);
 
     const xhr = new XMLHttpRequest();
     currentHandoutXhr = xhr;

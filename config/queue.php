@@ -38,7 +38,9 @@ return [
             'driver' => 'database',
             'table' => 'jobs',
             'queue' => 'default',
-            'retry_after' => 90,
+            // Must stay above ProcessLectureVideoJob::$timeout (21600), otherwise a
+            // still-running transcode is re-reserved and transcoded a second time.
+            'retry_after' => (int) env('DB_QUEUE_RETRY_AFTER', 21660),
             'after_commit' => false,
         ],
 
