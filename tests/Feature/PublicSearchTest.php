@@ -18,11 +18,13 @@ class PublicSearchTest extends TestCase
     {
         $this->get(route('home'))
             ->assertOk()
-            ->assertSee('action="' . route('search') . '"', false)
-            ->assertSee('name="q"', false);
+            ->assertDontSee('header-search-form', false)
+            ->assertDontSee('mobile-site-search', false);
 
         $this->get(route('search'))
             ->assertOk()
+            ->assertSee('action="' . route('search') . '"', false)
+            ->assertSee('name="q"', false)
             ->assertSee('What are you looking for?')
             ->assertSee('Private student and admin areas are not searchable.');
     }

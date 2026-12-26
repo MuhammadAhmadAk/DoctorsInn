@@ -4,7 +4,6 @@
     $currentUserEmail = is_array($currentUser) ? ($currentUser['email'] ?? '') : ($currentUser->email ?? '');
     $currentUserAvatar = is_array($currentUser) ? (($currentUser['avatar'] ?? '') ?: 'student/img/icons/avatar.png') : (($currentUser->avatar ?? '') ?: 'student/img/icons/avatar.png');
     $seo = $seo ?? \App\Services\SeoService::forCurrentRequest(get_defined_vars());
-    $searchQueryValue = request()->routeIs('search') && is_string(request('q')) ? request('q') : '';
 @endphp
 <!doctype html>
 <html class="no-js" lang="en" dir="ltr">
@@ -106,13 +105,6 @@
                 </div>
 
                 <div class="th-mobile-menu">
-                    <form action="{{ route('search') }}" method="GET" role="search" class="mobile-site-search mb-3 px-2">
-                        <label for="mobileSearchInput" class="visually-hidden">Search website</label>
-                        <div class="d-flex gap-2">
-                            <input id="mobileSearchInput" type="search" name="q" value="{{ $searchQueryValue }}" maxlength="100" class="form-control" placeholder="Search courses, blogs, pages..." style="border-radius: 8px; font-size: 13px;">
-                            <button type="submit" class="btn btn-primary btn-sm px-3" style="border-radius: 8px; font-size: 12px;">Search</button>
-                        </div>
-                    </form>
                     <ul>
                         <li><a href="{{ route('home') }}">Home</a></li>
                         <li><a href="{{ route('about') }}">About Us</a></li>
@@ -190,12 +182,6 @@
 
                         <div class="col-auto flex-shrink-0">
                             <div class="header-profile-wrap d-flex align-items-center gap-3">
-                                <form action="{{ route('search') }}" method="GET" role="search" class="header-search-form d-none d-lg-flex align-items-center" style="margin: 0;">
-                                    <label for="headerSearchInput" class="visually-hidden">Search website</label>
-                                    <input id="headerSearchInput" type="search" name="q" value="{{ $searchQueryValue }}" maxlength="100" placeholder="Search courses, blogs..." aria-label="Search website"
-                                        style="width: 190px; height: 38px; border: 1.5px solid #e2e8f0; border-radius: 8px 0 0 8px; padding: 0 10px; font-size: 12.5px; outline: none; background: #fff; color: #334155;">
-                                    <button type="submit" aria-label="Search" style="height: 38px; border: 1.5px solid #5C32FF; border-left: 0; border-radius: 0 8px 8px 0; background: #5C32FF; color: #fff; font-size: 12px; font-weight: 600; padding: 0 12px; cursor: pointer;">Search</button>
-                                </form>
                                 @if ($currentUser)
                                     {{-- Authenticated Student Profile & Dropdown --}}
                                     @php
