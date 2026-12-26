@@ -124,14 +124,96 @@
         }
         .hero-clean .hero-cms-img {
             width: 100%;
-            max-width: 560px;
-            max-height: 410px;
-            object-fit: cover;
-            object-position: center top;
-            border-radius: 18px 18px 0 0;
+            max-width: 600px;
+            max-height: 370px;
+            object-fit: contain;
+            object-position: center bottom;
             display: block;
-            -webkit-mask-image: linear-gradient(to bottom, #000 84%, transparent 100%);
-            mask-image: linear-gradient(to bottom, #000 84%, transparent 100%);
+            mix-blend-mode: multiply;
+            -webkit-mask-image: radial-gradient(ellipse 92% 88% at 50% 54%, #000 68%, transparent 100%);
+            mask-image: radial-gradient(ellipse 92% 88% at 50% 54%, #000 68%, transparent 100%);
+        }
+        /* Below-hero typography, buttons & image proportion refinements */
+        #about-sec .sec-title,
+        #course-sec .sec-title,
+        .process-wrap2 .sec-title,
+        #team-sec .sec-title,
+        #testi-sec .sec-title,
+        .faq-wrap1 .sec-title,
+        #blog-sec .sec-title {
+            font-size: clamp(24px, 2.3vw, 32px) !important;
+            line-height: 1.24 !important;
+            font-weight: 700 !important;
+            letter-spacing: -0.015em;
+        }
+        #contact-sec .sec-title {
+            font-size: clamp(21px, 2vw, 26px) !important;
+            line-height: 1.28 !important;
+            font-weight: 700 !important;
+        }
+        #about-sec .sub-title,
+        #course-sec .sub-title,
+        .process-wrap2 .sub-title,
+        #team-sec .sub-title,
+        #contact-sec .sub-title,
+        #testi-sec .sub-title,
+        .faq-wrap1 .sub-title,
+        #blog-sec .sub-title {
+            font-size: 13px !important;
+            margin-bottom: 10px !important;
+        }
+        #about-sec .about-info-card .box-title,
+        .process-card2 .box-title,
+        #testi-sec .testi-card2 .box-title,
+        #blog-sec .modern-blog-card .box-title {
+            font-size: 17px !important;
+            line-height: 1.35 !important;
+        }
+        .counter-card2 .box-title {
+            font-size: 15px !important;
+            line-height: 1.35 !important;
+        }
+        #about-sec .title-area p,
+        #about-sec .about-info-card .box-text,
+        .process-card2 .box-text {
+            font-size: 14.5px !important;
+            line-height: 1.65 !important;
+        }
+        #about-sec .th-btn:not(.btn-sm),
+        #course-sec .th-btn:not(.btn-sm),
+        #contact-sec .th-btn:not(.btn-sm),
+        #blog-sec .th-btn:not(.btn-sm) {
+            padding: 12px 24px !important;
+            min-height: 42px !important;
+            font-size: 13px !important;
+            font-weight: 600 !important;
+            border-radius: 50px !important;
+            letter-spacing: 0.02em;
+        }
+        #course-sec .course-category-tabs .tab-btn {
+            padding: 9px 18px !important;
+            font-size: 13.5px !important;
+        }
+        #about-sec .img-box2 {
+            gap: 16px;
+            align-items: center;
+        }
+        #about-sec .img-box2 .img1 {
+            flex: 1 1 62%;
+        }
+        #about-sec .img-box2 .img1 .thumb {
+            border-radius: 18px;
+            overflow: hidden;
+            box-shadow: 0 14px 36px rgba(92, 50, 255, 0.08);
+        }
+        #about-sec .img-box2 .img2 {
+            flex: 0 0 34%;
+            min-width: 150px;
+        }
+        #about-sec .img-box2 .img2 .thumb {
+            border-radius: 16px;
+            overflow: hidden;
+            box-shadow: 0 12px 28px rgba(15, 23, 42, 0.1);
         }
         @media (max-width: 991.98px) {
             .hero-clean {
