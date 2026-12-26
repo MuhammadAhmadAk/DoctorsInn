@@ -129,9 +129,8 @@
             object-fit: contain;
             object-position: center bottom;
             display: block;
-            mix-blend-mode: multiply;
-            -webkit-mask-image: radial-gradient(ellipse 92% 88% at 50% 54%, #000 68%, transparent 100%);
-            mask-image: radial-gradient(ellipse 92% 88% at 50% 54%, #000 68%, transparent 100%);
+            -webkit-mask-image: linear-gradient(to bottom, #000 84%, transparent 100%);
+            mask-image: linear-gradient(to bottom, #000 84%, transparent 100%);
         }
         /* Below-hero typography, buttons & image proportion refinements */
         #about-sec .sec-title,
