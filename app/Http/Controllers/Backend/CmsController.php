@@ -23,6 +23,17 @@ class CmsController extends Controller
      */
     public function index(Request $request)
     {
+        SiteContent::firstOrCreate(
+            ['key' => 'hero_image'],
+            [
+                'section' => 'hero',
+                'label' => 'Hero Banner Image',
+                'value' => 'frontend/img/bg/hero-bg1.webp',
+                'type' => 'image',
+                'sort_order' => 7,
+            ]
+        );
+
         $activeTab = $request->query('tab', 'hero');
         $items = SiteContent::query()
             ->orderBy('section')
@@ -91,6 +102,19 @@ class CmsController extends Controller
 
         try {
             DB::transaction(function () use ($values, $validatedFiles, $section, $changedKeys, &$uploadedPaths) {
+                if ($section === 'hero' && in_array('hero_image', $changedKeys, true)) {
+                    SiteContent::firstOrCreate(
+                        ['key' => 'hero_image'],
+                        [
+                            'section' => 'hero',
+                            'label' => 'Hero Banner Image',
+                            'value' => 'frontend/img/bg/hero-bg1.webp',
+                            'type' => 'image',
+                            'sort_order' => 7,
+                        ]
+                    );
+                }
+
                 $existing = SiteContent::query()->whereIn('key', $changedKeys)->get()->keyBy('key');
                 $before = [];
                 $after = [];

@@ -5,28 +5,206 @@
 @section('content')
 
 
-    <div class="th-hero-wrapper hero-2 bg-gradient" id="hero">
+    <style>
+        .hero-clean {
+            position: relative;
+            overflow: hidden;
+            background: linear-gradient(135deg, #F8F7FF 0%, #FFFFFF 58%, #F1EEFF 100%) !important;
+            background-image: linear-gradient(135deg, #F8F7FF 0%, #FFFFFF 58%, #F1EEFF 100%) !important;
+            padding: 36px 0 0;
+        }
+        .hero-clean::before {
+            content: '';
+            position: absolute;
+            right: -6%;
+            top: 8%;
+            width: 520px;
+            height: 520px;
+            border-radius: 50%;
+            background: radial-gradient(circle, rgba(92, 50, 255, 0.11) 0%, rgba(92, 50, 255, 0) 72%);
+            pointer-events: none;
+        }
+        .hero-clean .hero-content-col {
+            padding: 28px 0 44px;
+            position: relative;
+            z-index: 2;
+        }
+        .hero-clean .hero-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 6px 14px;
+            border-radius: 50px;
+            background: #F1EFF9;
+            color: #5C32FF;
+            font-size: 12.5px;
+            font-weight: 600;
+            letter-spacing: 0.01em;
+            margin-bottom: 16px;
+        }
+        .hero-clean .hero-badge-dot {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: #5C32FF;
+            flex-shrink: 0;
+        }
+        .hero-clean .hero-heading {
+            font-size: clamp(27px, 3.1vw, 44px) !important;
+            line-height: 1.16 !important;
+            font-weight: 800 !important;
+            color: #0F172A !important;
+            letter-spacing: -0.02em;
+            margin-bottom: 14px !important;
+        }
+        .hero-clean .hero-heading .hero-accent {
+            color: #5C32FF;
+            font-weight: 800;
+        }
+        .hero-clean .hero-desc {
+            font-size: clamp(14px, 1.05vw, 15.5px) !important;
+            line-height: 1.62 !important;
+            color: #475569 !important;
+            max-width: 490px;
+            margin-bottom: 24px !important;
+        }
+        .hero-clean .hero-cta-group {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 12px;
+        }
+        .hero-clean .hero-btn-primary {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 11px 22px;
+            border-radius: 50px;
+            background: #5C32FF;
+            color: #FFFFFF !important;
+            font-size: 13.5px;
+            font-weight: 600;
+            line-height: 1.2;
+            border: 1.5px solid #5C32FF;
+            text-decoration: none;
+            transition: background 0.18s ease, transform 0.15s ease, box-shadow 0.18s ease;
+            box-shadow: 0 4px 14px rgba(92, 50, 255, 0.24);
+        }
+        .hero-clean .hero-btn-primary:hover {
+            background: #4B24E6;
+            border-color: #4B24E6;
+            transform: translateY(-1px);
+        }
+        .hero-clean .hero-btn-secondary {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 11px 22px;
+            border-radius: 50px;
+            background: #FFFFFF;
+            color: #0F172A !important;
+            font-size: 13.5px;
+            font-weight: 600;
+            line-height: 1.2;
+            border: 1.5px solid #CBD5E1;
+            text-decoration: none;
+            transition: border-color 0.18s ease, color 0.18s ease, background 0.18s ease;
+        }
+        .hero-clean .hero-btn-secondary:hover {
+            border-color: #5C32FF;
+            color: #5C32FF !important;
+            background: #FAF9FF;
+        }
+        .hero-clean .hero-media-col {
+            position: relative;
+            z-index: 2;
+            display: flex;
+            align-items: flex-end;
+            justify-content: center;
+        }
+        .hero-clean .hero-cms-img {
+            width: 100%;
+            max-width: 560px;
+            max-height: 410px;
+            object-fit: cover;
+            object-position: center top;
+            border-radius: 18px 18px 0 0;
+            display: block;
+            -webkit-mask-image: linear-gradient(to bottom, #000 84%, transparent 100%);
+            mask-image: linear-gradient(to bottom, #000 84%, transparent 100%);
+        }
+        @media (max-width: 991.98px) {
+            .hero-clean {
+                padding: 24px 0 0;
+            }
+            .hero-clean .hero-content-col {
+                padding: 10px 0 24px;
+                text-align: center;
+            }
+            .hero-clean .hero-desc {
+                margin-left: auto;
+                margin-right: auto;
+            }
+            .hero-clean .hero-cta-group {
+                justify-content: center;
+            }
+            .hero-clean .hero-cms-img {
+                max-width: 440px;
+                max-height: 300px;
+            }
+        }
+        @media (max-width: 575.98px) {
+            .hero-clean .hero-btn-primary,
+            .hero-clean .hero-btn-secondary {
+                padding: 10px 18px;
+                font-size: 13px;
+            }
+            .hero-clean .hero-cms-img {
+                max-height: 240px;
+            }
+        }
+    </style>
+
+    <div class="th-hero-wrapper hero-2 hero-clean" id="hero">
         <div class="container">
-            <div class="row gx-40 align-items-center">
-                <div class="col-xl-7">
-                    <div class="hero-style2"><span class="sub-title wow animate__fadeInUp" data-wow-delay="0.2s">{{ $cms['hero_subtitle'] ?? 'PREPARE. PRACTICE. SUCCEED.' }}</span>
-                        <h1 class="hero-title"><span class="title1 wow animate__fadeInUp" data-wow-delay="0.4s">{{ $cms['hero_title_1'] ?? 'Crack MDCAT,' }}</span> <span class="title2 wow animate__fadeInUp" data-wow-delay="0.6s">{{ $cms['hero_title_2'] ?? 'Build Your Medical Career' }}</span></h1>
-                        <p class="hero-text wow animate__fadeInUp" data-wow-delay="0.8s">{{ $cms['hero_description'] ?? 'DoctorsInnElite provides structured MDCAT preparation, expert-led course, and full-length mock tests to help you secure your seat in top medical colleges.' }}</p>
-                        <div class="btn-wrap wow animate__fadeInUp" data-wow-delay="0.9s">
-                            <a href="{{ route('contact') }}" class="th-btn">{{ $cms['hero_btn_1_text'] ?? 'ENROLL NOW' }} <svg class="ms-2" width="16"
-                                    height="14" viewbox="0 0 16 14" fill="none" xmlns="http://www.w3.org/2000/svg">
-                                    <path
-                                        d="M7.5264 0C7.5264 0.6962 8.21633 1.738 8.9138 2.61293C9.81193 3.7394 10.8838 4.72347 12.1137 5.4748C13.0351 6.0374 14.154 6.57747 15.0528 6.57747M7.5264 13.1712C7.5264 12.475 8.21633 11.4332 8.9138 10.5583C9.81193 9.43187 10.8838 8.44773 12.1137 7.6964C13.0351 7.1338 14.154 6.59373 15.0528 6.59373M15.0528 6.5856H0"
-                                        stroke="currentColor" stroke-width="1.5"></path>
-                                </svg> </a>
-                            <a href="{{ route('course') }}" class="th-btn style4">{{ $cms['hero_btn_2_text'] ?? 'EXPLORE COURSE' }} <svg class="ms-2"
-                                    width="16" height="14" viewbox="0 0 16 14" fill="none"
-                                    xmlns="http://www.w3.org/2000/svg">
-                                    <path
-                                        d="M7.5264 0C7.5264 0.6962 8.21633 1.738 8.9138 2.61293C9.81193 3.7394 10.8838 4.72347 12.1137 5.4748C13.0351 6.0374 14.154 6.57747 15.0528 6.57747M7.5264 13.1712C7.5264 12.475 8.21633 11.4332 8.9138 10.5583C9.81193 9.43187 10.8838 8.44773 12.1137 7.6964C13.0351 7.1338 14.154 6.59373 15.0528 6.59373M15.0528 6.5856H0"
-                                        stroke="currentColor" stroke-width="1.5"></path>
-                                </svg></a>
+            <div class="row align-items-center g-4">
+                <div class="col-lg-6">
+                    <div class="hero-content-col">
+                        <span class="hero-badge">
+                            <span class="hero-badge-dot" aria-hidden="true"></span>
+                            {{ $cms['hero_subtitle'] ?? 'Prepare. Practice. Succeed.' }}
+                        </span>
+                        @php
+                            $heroLine1 = $cms['hero_title_1'] ?? 'Crack MDCAT,';
+                            $heroWords = explode(' ', trim($heroLine1), 2);
+                        @endphp
+                        <h1 class="hero-heading">
+                            @if(count($heroWords) === 2)
+                                {{ $heroWords[0] }} <span class="hero-accent">{{ $heroWords[1] }}</span><br>
+                            @else
+                                <span class="hero-accent">{{ $heroLine1 }}</span><br>
+                            @endif
+                            <span>{{ $cms['hero_title_2'] ?? 'Build Your Medical Career' }}</span>
+                        </h1>
+                        <p class="hero-desc">{{ $cms['hero_description'] ?? 'DoctorsInnElite provides structured MDCAT preparation, expert-led course, and full-length mock tests to help you secure your seat in top medical colleges.' }}</p>
+                        <div class="hero-cta-group">
+                            <a href="{{ route('contact') }}" class="hero-btn-primary">
+                                <span>{{ $cms['hero_btn_1_text'] ?? 'Enroll Now' }}</span>
+                                <i class="fa-solid fa-arrow-right" aria-hidden="true"></i>
+                            </a>
+                            <a href="{{ route('course') }}" class="hero-btn-secondary">
+                                <span>{{ $cms['hero_btn_2_text'] ?? 'Explore Course' }}</span>
+                                <i class="fa-solid fa-arrow-right" aria-hidden="true"></i>
+                            </a>
                         </div>
+                    </div>
+                </div>
+                <div class="col-lg-6">
+                    <div class="hero-media-col">
+                        <img src="{{ asset($cms['hero_image'] ?? 'frontend/img/bg/hero-bg1.webp') }}"
+                             alt="{{ ($cms['hero_title_1'] ?? 'Crack MDCAT') . ' ' . ($cms['hero_title_2'] ?? 'Build Your Medical Career') }}"
+                             class="hero-cms-img"
+                             decoding="async">
                     </div>
                 </div>
             </div>

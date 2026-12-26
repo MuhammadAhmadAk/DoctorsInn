@@ -17,6 +17,8 @@ use Illuminate\Support\Str;
 
 class SiteContentService
 {
+    private static ?array $settingsMemory = null;
+
     public const CACHE_SETTINGS = 'cms_site_settings_v1';
     public const CACHE_HOME = 'cms_home_payload_v1';
     public const CACHE_COURSES = 'cms_courses_all_v1';
@@ -40,6 +42,8 @@ class SiteContentService
      */
     public static function flushCache(): void
     {
+        self::$settingsMemory = null;
+
         foreach ([
             self::CACHE_SETTINGS,
             self::CACHE_HOME,
@@ -107,9 +111,8 @@ class SiteContentService
      */
     public static function getSettings(): array
     {
-        static $inMemory = null;
-        if ($inMemory !== null) {
-            return $inMemory;
+        if (self::$settingsMemory !== null) {
+            return self::$settingsMemory;
         }
 
         $defaults = self::defaultSiteContentMap();
@@ -121,7 +124,7 @@ class SiteContentService
             []
         );
 
-        return $inMemory = array_merge($defaults, array_filter($dbMap, fn ($v) => $v !== null && $v !== ''));
+        return self::$settingsMemory = array_merge($defaults, array_filter($dbMap, fn ($v) => $v !== null && $v !== ''));
     }
 
     public static function get(string $key, $default = ''): string
@@ -316,12 +319,13 @@ class SiteContentService
             'instagram_url' => 'https://www.instagram.com/',
 
             // Hero Section
-            'hero_subtitle' => 'PREPARE. PRACTICE. SUCCEED.',
+            'hero_subtitle' => 'Prepare. Practice. Succeed.',
             'hero_title_1' => 'Crack MDCAT,',
             'hero_title_2' => 'Build Your Medical Career',
             'hero_description' => 'DoctorsInnElite provides structured MDCAT preparation, expert-led course, and full-length mock tests to help you secure your seat in top medical colleges.',
-            'hero_btn_1_text' => 'ENROLL NOW',
-            'hero_btn_2_text' => 'EXPLORE COURSE',
+            'hero_btn_1_text' => 'Enroll Now',
+            'hero_btn_2_text' => 'Explore Course',
+            'hero_image' => 'frontend/img/bg/hero-bg1.webp',
 
             // About Section (Home & About Page)
             'about_subtitle' => 'Get To Know About Us',

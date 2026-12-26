@@ -45,6 +45,7 @@ class SiteCmsSeeder extends Seeder
             ['hero', 'hero_description', 'Hero Description', 'textarea', 4],
             ['hero', 'hero_btn_1_text', 'Primary Button Text', 'text', 5],
             ['hero', 'hero_btn_2_text', 'Secondary Button Text', 'text', 6],
+            ['hero', 'hero_image', 'Hero Banner Image', 'image', 7],
 
             // About Section
             ['about', 'about_subtitle', 'About Section Subtitle', 'text', 1],

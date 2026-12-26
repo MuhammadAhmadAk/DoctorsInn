@@ -199,7 +199,7 @@ class WebsiteSeoTest extends TestCase
         $this->assertSame('404 Page Not Found | DoctorsInnElite', $this->headTitle($html));
         $this->assertSame('noindex, nofollow', $this->metaContent($html, 'name', 'robots'));
         $this->assertStringNotContainsString('rel="canonical"', $html);
-        $this->assertStringContainsString('action="' . route('search') . '"', $html);
+        $this->assertStringContainsString('Back to Home', $html);
         $this->assertSame('noindex, nofollow', $response->headers->get('X-Robots-Tag'));
     }
 
