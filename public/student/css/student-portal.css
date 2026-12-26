@@ -192,38 +192,32 @@ body {
     border-radius: 8px;
     transition: all 0.18s ease;
 }
-.nav-ic-wrap {
-    width: 22px;
-    height: 22px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: 7px;
+.student-sidebar .sidebar-link i {
+    font-size: 14px;
+    width: 18px;
+    text-align: center;
+    color: #64748B;
     flex-shrink: 0;
-    transition: background-color 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease;
-}
-.nav-ic {
-    display: block;
-    width: 20px;
-    height: 20px;
-    object-fit: contain;
+    transition: color 0.15s ease-in-out;
 }
 .student-sidebar .sidebar-link:hover {
     color: var(--std-primary);
     background: var(--std-surface-soft);
 }
-.student-sidebar .sidebar-link:hover .nav-ic-wrap {
-    transform: translateX(1px);
+.student-sidebar .sidebar-link:hover i {
+    color: var(--std-primary);
 }
 .student-sidebar .sidebar-link.active {
     color: #FFFFFF;
-    background: linear-gradient(135deg, #5C32FF 0%, #6D48FF 100%);
-    font-weight: 700;
-    box-shadow: 0 4px 12px rgba(92, 50, 255, 0.25);
+    background: var(--std-primary);
+    font-weight: 600;
+    box-shadow: 0 2px 10px rgba(92, 50, 255, 0.25);
 }
-.student-sidebar .sidebar-link.active .nav-ic-wrap {
-    background: #FFFFFF;
-    box-shadow: 0 1px 3px rgba(5, 3, 16, 0.2);
+.student-sidebar .sidebar-link.active i {
+    color: #FFFFFF;
+}
+.student-sidebar .sidebar-link.text-danger i {
+    color: #DC2626;
 }
 .student-sidebar .badge-counter {
     margin-left: auto;
@@ -930,13 +924,9 @@ body {
     .student-sidebar .sidebar-link {
         padding: 6px 9px;
     }
-    .student-sidebar .nav-ic-wrap {
-        width: 20px;
-        height: 20px;
-    }
-    .student-sidebar .nav-ic {
-        width: 18px;
-        height: 18px;
+    .student-sidebar .sidebar-link i {
+        font-size: 13px;
+        width: 16px;
     }
     .student-sidebar .sidebar-menu > li.mt-auto {
         padding-top: 7px !important;

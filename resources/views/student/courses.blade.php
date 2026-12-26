@@ -60,7 +60,7 @@
         </div>
         <div class="d-flex align-items-center gap-2">
             <a href="{{ route('student.classroom') }}" class="btn btn-sm btn-primary d-inline-flex align-items-center gap-2 px-3 py-2 fw-semibold" style="border-radius: 6px;">
-                <img src="{{ asset('student/img/icons/play-w.png') }}" class="btn-ic" alt="" width="12" height="12">
+                <i class="fa-solid fa-play" aria-hidden="true"></i>
                 <span>Resume Active Classroom</span>
             </a>
         </div>
@@ -92,7 +92,7 @@
                     {{-- Card Body --}}
                     <div class="course-card-body">
                         <div class="d-flex align-items-center justify-content-between text-xs text-muted mb-2">
-                            <span><img src="{{ asset('student/img/icons/stethoscope.png') }}" class="meta-ic me-1" alt="" width="14" height="14"> {{ $course['category'] ?? 'Medical Entry' }}</span>
+                            <span><i class="fa-solid fa-stethoscope me-1" aria-hidden="true"></i> {{ $course['category'] ?? 'Medical Entry' }}</span>
                             <span>{{ $course['duration'] ?? '8 Weeks' }}</span>
                         </div>
 
@@ -149,10 +149,10 @@
                             <div class="d-flex align-items-center gap-2">
                                 <a href="{{ route('student.classroom', $slug) }}" class="btn btn-sm btn-primary w-100 py-2 fw-semibold d-inline-flex align-items-center justify-content-center gap-2" style="border-radius: 6px;">
                                     <span>Enter Classroom</span>
-                                    <img src="{{ asset('student/img/icons/arrow-right-w.png') }}" class="btn-ic" alt="" width="13" height="13">
+                                    <i class="fa-solid fa-arrow-right" aria-hidden="true"></i>
                                 </a>
                                 <a href="{{ route('course-details', $slug) }}" target="_blank" class="btn btn-sm btn-light border py-2 px-3 text-muted" title="View Outline" style="border-radius: 6px;">
-                                    <img src="{{ asset('student/img/icons/info.png') }}" class="btn-ic" alt="" width="15" height="15">
+                                    <i class="fa-solid fa-circle-info" aria-hidden="true"></i>
                                 </a>
                             </div>
                         </div>
@@ -170,7 +170,7 @@
                         <p class="text-muted text-sm mb-4">Enroll in a course to start your preparation. All lectures unlock instantly after payment.</p>
                     @endif
                     <a href="{{ route('course') }}" class="btn btn-sm btn-primary px-4 py-2 fw-semibold" style="border-radius: 6px;">
-                        Browse Courses <img src="{{ asset('student/img/icons/arrow-right-w.png') }}" class="btn-ic ms-1" alt="" width="13" height="13">
+                        Browse Courses <i class="fa-solid fa-arrow-right ms-1" aria-hidden="true"></i>
                     </a>
                 </div>
             </div>
@@ -219,7 +219,7 @@
                                         Access Expired
                                     </button>
                                     <a href="{{ route('course-details', $slug) }}" target="_blank" class="btn btn-sm btn-light border py-2 px-3 text-muted" title="View Outline" style="border-radius: 6px;">
-                                        <img src="{{ asset('student/img/icons/info.png') }}" class="btn-ic" alt="" width="15" height="15">
+                                        <i class="fa-solid fa-circle-info" aria-hidden="true"></i>
                                     </a>
                                 </div>
                             </div>
@@ -236,7 +236,7 @@
             <div class="col-lg-8">
                 <div class="d-flex align-items-center gap-3">
                     <div style="width: 44px; height: 44px; border-radius: 8px; background: #F1F5F9; display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
-                        <img src="{{ asset('student/img/icons/stethoscope.png') }}" class="tile-ic" alt="" width="26" height="26">
+                        <i class="fa-solid fa-stethoscope" style="font-size: 20px;" aria-hidden="true"></i>
                     </div>
                     <div>
                         <h3 class="h6 fw-bold text-dark mb-1">Need Timetable Planning or Subject Prioritization?</h3>
@@ -246,7 +246,7 @@
             </div>
             <div class="col-lg-4 text-lg-end">
                 <a href="https://wa.me/923001234567?text=Hello%20DoctorsInn%2C%20I%20need%20academic%20mentorship." target="_blank" class="btn btn-sm btn-outline-success fw-semibold px-3 py-2 d-inline-flex align-items-center gap-1" style="border-radius: 6px;">
-                    <img src="{{ asset('student/img/icons/whatsapp.png') }}" class="btn-ic" alt="" width="15" height="15"> Contact Mentor Desk
+                    <i class="fa-brands fa-whatsapp" aria-hidden="true"></i> Contact Mentor Desk
                 </a>
             </div>
         </div>

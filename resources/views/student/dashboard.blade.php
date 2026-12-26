@@ -184,7 +184,7 @@
                     <div class="d-flex align-items-center gap-2 mb-1 flex-wrap">
                         <h1 class="h5 fw-bold text-dark mb-0" style="letter-spacing: -0.015em;">Welcome back, {{ $studentData['name'] }}! 👋</h1>
                         <span class="badge-status badge-status-primary">
-                            <img src="{{ asset('student/img/icons/stethoscope.png') }}" class="meta-ic me-1" alt="" width="14" height="14"> {{ $studentData['target_exam'] }} 2026
+                            <i class="fa-solid fa-stethoscope me-1" aria-hidden="true"></i> {{ $studentData['target_exam'] }} 2026
                         </span>
                     </div>
                     <p class="text-muted mb-0" style="font-size: 13px;">Every lecture &amp; MCQ brings you closer to your medical college dream. Keep going!</p>
@@ -205,7 +205,7 @@
         <div class="col-xl-3 col-sm-6">
             <div class="std-kpi">
                 <div class="std-kpi-icon">
-                    <img src="{{ asset('student/img/icons/cap.png') }}" class="kpi-ic" alt="" width="22" height="22">
+                    <i class="fa-solid fa-graduation-cap" aria-hidden="true"></i>
                 </div>
                 <div>
                     <div class="std-kpi-val">{{ $stats['enrolled_batches'] }} Batch</div>
@@ -217,7 +217,7 @@
         <div class="col-xl-3 col-sm-6">
             <div class="std-kpi">
                 <div class="std-kpi-icon">
-                    <img src="{{ asset('student/img/icons/clipboard-check.png') }}" class="kpi-ic" alt="" width="22" height="22">
+                    <i class="fa-solid fa-clipboard-check" aria-hidden="true"></i>
                 </div>
                 <div>
                     <div class="std-kpi-val">{{ $stats['tests_completed'] }} Tests</div>
@@ -229,7 +229,7 @@
         <div class="col-xl-3 col-sm-6">
             <div class="std-kpi">
                 <div class="std-kpi-icon">
-                    <img src="{{ asset('student/img/icons/award.png') }}" class="kpi-ic" alt="" width="22" height="22">
+                    <i class="fa-solid fa-award" aria-hidden="true"></i>
                 </div>
                 <div>
                     <div class="std-kpi-val">{{ $stats['avg_score'] }}%</div>
@@ -241,7 +241,7 @@
         <div class="col-xl-3 col-sm-6">
             <div class="std-kpi">
                 <div class="std-kpi-icon">
-                    <img src="{{ asset('student/img/icons/fire.png') }}" class="kpi-ic" alt="" width="22" height="22">
+                    <i class="fa-solid fa-fire" aria-hidden="true"></i>
                 </div>
                 <div>
                     <div class="std-kpi-val">{{ $stats['study_streak_days'] }} Days</div>
@@ -255,7 +255,7 @@
     <div class="resume-course-card">
         <div class="d-flex align-items-center gap-3 flex-grow-1" style="min-width: 240px;">
             <div class="resume-play-badge d-none d-sm-flex">
-                <img src="{{ asset('student/img/icons/play.png') }}" class="list-ic" alt="" width="20" height="20">
+                <i class="fa-solid fa-play" aria-hidden="true"></i>
             </div>
             <div class="flex-grow-1">
                 <div class="d-flex align-items-center gap-2 mb-1">
@@ -272,7 +272,7 @@
         <div>
             <a href="{{ route('student.classroom', 'mdcat-reboot-60-day') }}" class="btn btn-primary px-4 py-2 fw-semibold rounded-pill d-inline-flex align-items-center gap-2" style="font-size: 13.5px;">
                 <span>Resume Lecture</span>
-                <img src="{{ asset('student/img/icons/arrow-right-w.png') }}" class="btn-ic" alt="" width="14" height="14">
+                <i class="fa-solid fa-arrow-right" aria-hidden="true"></i>
             </a>
         </div>
     </div>
@@ -290,7 +290,7 @@
                         <span class="text-muted" style="font-size: 12px;">Based on your practice MCQs &amp; mock exams</span>
                     </div>
                     <span class="badge-status badge-status-success">
-                        <img src="{{ asset('student/img/icons/check-circle.png') }}" class="pill-ic" alt="" width="14" height="14"> On Track
+                        <i class="fa-solid fa-circle-check" aria-hidden="true"></i> On Track
                     </span>
                 </div>
 
@@ -311,16 +311,16 @@
                             };
                             $subColor = $subject['color'] ?? '#5C32FF';
                             $subKeyLower = strtolower((string) $subKey);
-                            $subPng = str_contains($subKeyLower, 'bio') ? 'dna'
-                                : (str_contains($subKeyLower, 'chem') ? 'flask'
-                                : (str_contains($subKeyLower, 'phy') ? 'bolt'
-                                : ((str_contains($subKeyLower, 'eng') || str_contains($subKeyLower, 'logic')) ? 'brain' : 'open-book')));
+                            $subIcon = str_contains($subKeyLower, 'bio') ? 'fa-solid fa-dna'
+                                : (str_contains($subKeyLower, 'chem') ? 'fa-solid fa-flask'
+                                : (str_contains($subKeyLower, 'phy') ? 'fa-solid fa-bolt'
+                                : ((str_contains($subKeyLower, 'eng') || str_contains($subKeyLower, 'logic')) ? 'fa-solid fa-brain' : 'fa-solid fa-book-open')));
                         @endphp
                         <div class="subject-row">
                             <div class="d-flex align-items-center justify-content-between mb-2">
                                 <div class="d-flex align-items-center gap-2">
-                                    <span class="subject-icon-pill" style="background: {{ $subColor }}1A;">
-                                        <img src="{{ asset('student/img/icons/' . $subPng . '.png') }}" class="sub-ic" alt="" width="18" height="18">
+                                    <span class="subject-icon-pill" style="background: {{ $subColor }}1A; color: {{ $subColor }};">
+                                        <i class="{{ $subIcon }}" aria-hidden="true"></i>
                                     </span>
                                     <span class="fw-bold text-dark" style="font-size: 13.5px;">{{ $subject['name'] }}</span>
                                 </div>
@@ -434,7 +434,7 @@
                         <div class="vault-file-row d-flex align-items-center justify-content-between gap-2">
                             <div class="d-flex align-items-center gap-3 overflow-hidden">
                                 <div class="d-flex align-items-center justify-content-center rounded-3 flex-shrink-0" style="width: 36px; height: 36px; background: #FEF2F2;">
-                                    <img src="{{ asset('student/img/icons/pdf.png') }}" class="list-ic" alt="" width="20" height="20">
+                                    <i class="fa-regular fa-file-pdf" aria-hidden="true"></i>
                                 </div>
                                 <div class="overflow-hidden">
                                     <div class="fw-semibold text-dark text-truncate" style="font-size: 13px;">{{ $res['title'] }}</div>
@@ -442,7 +442,7 @@
                                 </div>
                             </div>
                             <a href="{{ route('e-library.download', $res['slug']) }}" class="btn btn-sm btn-light border py-1 px-2 rounded-3 flex-shrink-0 text-primary" title="Download PDF">
-                                <img src="{{ asset('student/img/icons/cloud-download.png') }}" class="btn-ic" alt="" width="14" height="14">
+                                <i class="fa-solid fa-cloud-arrow-down" aria-hidden="true"></i>
                             </a>
                         </div>
                     @endforeach
@@ -461,7 +461,7 @@
                 <div class="modal-content">
                     <div class="modal-body p-4 p-sm-5 text-center">
                         <div class="enroll-check">
-                            <img src="{{ asset('student/img/icons/check-circle.png') }}" alt="" width="26" height="26" style="display: block; object-fit: contain;">
+                            <i class="fa-solid fa-circle-check" style="font-size: 20px;" aria-hidden="true"></i>
                         </div>
 
                         <h2 class="enroll-title" id="enrollmentSuccessTitle">Enrollment confirmed</h2>
@@ -478,14 +478,14 @@
                                 <img src="{{ asset($enrolled['image']) }}" alt="{{ $enrolled['title'] }}" class="enroll-course-thumb">
                             @else
                                 <div class="enroll-course-icon">
-                                    <img src="{{ asset('student/img/icons/cap.png') }}" alt="" width="26" height="26" style="display: block; object-fit: contain;">
+                                    <i class="fa-solid fa-graduation-cap" style="font-size: 20px;" aria-hidden="true"></i>
                                 </div>
                             @endif
                             <div>
                                 <div class="enroll-course-title">{{ $enrolled['title'] }}</div>
                                 <div class="enroll-course-meta">
                                     <span class="badge-status badge-status-success">
-                                        <img src="{{ asset('student/img/icons/check-circle.png') }}" class="pill-ic" alt="" width="14" height="14"> Access active
+                                        <i class="fa-solid fa-circle-check" aria-hidden="true"></i> Access active
                                     </span>
                                     @if (! empty($enrolled['lessons']))
                                         <span>{{ $enrolled['lessons'] }}</span>
@@ -499,7 +499,7 @@
 
                         <div class="enroll-actions d-grid gap-2 mt-4">
                             <a href="{{ route('student.classroom', $enrolled['slug']) }}" class="btn btn-primary py-2 fw-semibold">
-                                <img src="{{ asset('student/img/icons/play-w.png') }}" class="btn-ic me-2" alt="" width="12" height="12">Start Learning
+                                <i class="fa-solid fa-play me-2" aria-hidden="true"></i>Start Learning
                             </a>
                             @if (! empty($enrolled['paid']) && ! empty($enrolled['receipt_url']))
                                 <a href="{{ $enrolled['receipt_url'] }}" class="btn btn-outline-primary py-2 fw-semibold" target="_blank" rel="noopener">

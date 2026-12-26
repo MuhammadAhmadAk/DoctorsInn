@@ -87,15 +87,15 @@
         </div>
         <div class="d-flex align-items-center gap-2">
             <span class="badge-status badge-status-primary">
-                <img src="{{ asset('student/img/icons/document.png') }}" class="pill-ic" alt="" width="14" height="14"> Order History
+                <i class="fa-solid fa-receipt me-1" aria-hidden="true"></i> Order History
             </span>
         </div>
     </div>
 
     @if ($orders->isEmpty())
         <div class="std-card text-center py-5 px-4">
-            <div class="mx-auto mb-3 d-flex align-items-center justify-content-center" style="width: 56px; height: 56px; border-radius: 14px; background: var(--std-primary-light);">
-                <img src="{{ asset('student/img/icons/document.png') }}" alt="" width="26" height="26" style="display: block; object-fit: contain;">
+            <div class="mx-auto mb-3 d-flex align-items-center justify-content-center" style="width: 56px; height: 56px; border-radius: 14px; background: var(--std-primary-light); color: var(--std-primary);">
+                <i class="fa-solid fa-receipt" style="font-size: 22px;" aria-hidden="true"></i>
             </div>
             <h2 class="h6 fw-bold text-dark mb-1">No orders yet</h2>
             <p class="text-muted mx-auto mb-3" style="font-size: 13px; max-width: 380px;">

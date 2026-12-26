@@ -48,7 +48,7 @@
         <div class="d-flex align-items-center gap-2">
             <a href="{{ route('student.tests') }}" class="btn btn-sm btn-outline-primary fw-semibold px-3 py-2" style="border-radius: 6px;">
                 <span>Solve New Mock Test</span>
-                <img src="{{ asset('student/img/icons/arrow-right.png') }}" class="btn-ic ms-1" alt="" width="13" height="13">
+                <i class="fa-solid fa-arrow-right ms-1" aria-hidden="true"></i>
             </a>
         </div>
     </div>
@@ -63,7 +63,7 @@
                 @endphp
                 <div class="d-flex align-items-center justify-content-between mb-2">
                     <div class="d-flex align-items-center gap-2">
-                        <span class="metric-ic"><img src="{{ asset('student/img/icons/gauge.png') }}" alt="" width="20" height="20"></span>
+                        <span class="metric-ic"><i class="fa-solid fa-gauge-high" aria-hidden="true"></i></span>
                         <span class="text-xs fw-semibold text-muted">Overall Accuracy</span>
                     </div>
                     <span class="badge-status {{ $accuracyBadge[0] }}">{{ $accuracyBadge[1] }}</span>
@@ -77,7 +77,7 @@
             <div class="analytics-metric-box">
                 <div class="d-flex align-items-center justify-content-between mb-2">
                     <div class="d-flex align-items-center gap-2">
-                        <span class="metric-ic"><img src="{{ asset('student/img/icons/progress.png') }}" alt="" width="20" height="20"></span>
+                        <span class="metric-ic"><i class="fa-solid fa-chart-line" aria-hidden="true"></i></span>
                         <span class="text-xs fw-semibold text-muted">Average Score</span>
                     </div>
                     <span class="badge-status badge-status-primary">Steady</span>
@@ -91,7 +91,7 @@
             <div class="analytics-metric-box">
                 <div class="d-flex align-items-center justify-content-between mb-2">
                     <div class="d-flex align-items-center gap-2">
-                        <span class="metric-ic"><img src="{{ asset('student/img/icons/stopwatch.png') }}" alt="" width="20" height="20"></span>
+                        <span class="metric-ic"><i class="fa-solid fa-stopwatch" aria-hidden="true"></i></span>
                         <span class="text-xs fw-semibold text-muted">Study Hours</span>
                     </div>
                     <span class="badge-status {{ $stats['study_streak_days'] > 0 ? 'badge-status-warning' : 'badge-status-light' }}">{{ $stats['study_streak_days'] }}-Day Streak</span>
@@ -105,7 +105,7 @@
             <div class="analytics-metric-box">
                 <div class="d-flex align-items-center justify-content-between mb-2">
                     <div class="d-flex align-items-center gap-2">
-                        <span class="metric-ic"><img src="{{ asset('student/img/icons/target.png') }}" alt="" width="20" height="20"></span>
+                        <span class="metric-ic"><i class="fa-solid fa-bullseye" aria-hidden="true"></i></span>
                         <span class="text-xs fw-semibold text-muted">Projected MDCAT</span>
                     </div>
                     <span class="badge-status badge-status-info">Target Ready</span>

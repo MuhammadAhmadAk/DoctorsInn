@@ -92,7 +92,7 @@
         </div>
         <div class="d-flex align-items-center gap-2">
             <span class="badge-status badge-status-primary">
-                <img src="{{ asset('student/img/icons/cloud-download.png') }}" class="pill-ic" alt="" width="14" height="14"> Free Student Downloads
+                <i class="fa-solid fa-cloud-arrow-down" aria-hidden="true"></i> Free Student Downloads
             </span>
         </div>
     </div>
@@ -103,7 +103,7 @@
             <div class="col-lg-5">
                 <div class="input-group">
                     <span class="input-group-text bg-white border-end-0 text-muted" style="border-radius: 6px 0 0 6px;">
-                        <img src="{{ asset('student/img/icons/search.png') }}" alt="" width="14" height="14" style="display:block;object-fit:contain;">
+                        <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
                     </span>
                     <input type="text" id="elibSearchInput" class="form-control border-start-0" placeholder="Search notes, past papers, subjects..." style="border-radius: 0 6px 6px 0; font-size: 13px;">
                 </div>
@@ -149,7 +149,7 @@
                     {{-- Body --}}
                     <div class="elib-card-body">
                         <div class="d-flex align-items-center justify-content-between text-xs text-muted mb-2">
-                            <span><img src="{{ asset('student/img/icons/open-book.png') }}" class="meta-ic me-1" alt="" width="14" height="14"> {{ $res['subject'] ?? 'General' }}</span>
+                            <span><i class="fa-solid fa-book-open me-1" aria-hidden="true"></i> {{ $res['subject'] ?? 'General' }}</span>
                             <span>{{ $res['downloads'] ?? '5k+' }} downloads</span>
                         </div>
 
@@ -163,15 +163,15 @@
 
                         {{-- Metadata Row --}}
                         <div class="d-flex align-items-center justify-content-between border-top border-bottom py-2 mb-3 text-xs text-muted">
-                            <span><img src="{{ asset('student/img/icons/document.png') }}" class="meta-ic me-1" alt="" width="14" height="14"> {{ $res['pages'] ?? '40+ Pages' }}</span>
-                            <span><img src="{{ asset('student/img/icons/hdd.png') }}" class="meta-ic me-1" alt="" width="14" height="14"> {{ $res['size'] ?? '5 MB' }}</span>
-                            <span><img src="{{ asset('student/img/icons/star.png') }}" class="meta-ic me-1" alt="" width="14" height="14"> {{ $res['rating'] ?? '4.9' }}</span>
+                            <span><i class="fa-regular fa-file-lines me-1" aria-hidden="true"></i> {{ $res['pages'] ?? '40+ Pages' }}</span>
+                            <span><i class="fa-solid fa-hard-drive me-1" aria-hidden="true"></i> {{ $res['size'] ?? '5 MB' }}</span>
+                            <span><i class="fa-solid fa-star me-1" aria-hidden="true"></i> {{ $res['rating'] ?? '4.9' }}</span>
                         </div>
 
                         {{-- Action Button --}}
                         <div class="mt-auto">
                             <a href="{{ route('e-library.download', $res['slug']) }}" target="_blank" class="btn btn-sm btn-primary w-100 py-2 fw-semibold d-inline-flex align-items-center justify-content-center gap-2" style="border-radius: 6px;">
-                                <img src="{{ asset('student/img/icons/download-w.png') }}" class="btn-ic" alt="" width="13" height="13">
+                                <i class="fa-solid fa-download" aria-hidden="true"></i>
                                 <span>Download PDF</span>
                             </a>
                         </div>
@@ -193,7 +193,7 @@
             <div class="col-lg-8">
                 <div class="d-flex align-items-center gap-3">
                     <div style="width: 44px; height: 44px; border-radius: 8px; background: #F1F5F9; display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
-                        <img src="{{ asset('student/img/icons/file-question.png') }}" class="tile-ic" alt="" width="26" height="26">
+                        <i class="fa-regular fa-circle-question" style="font-size: 20px;" aria-hidden="true"></i>
                     </div>
                     <div>
                         <h3 class="h6 fw-bold text-dark mb-1">Looking for a Specific Past Paper or Chapter Summary?</h3>
@@ -203,7 +203,7 @@
             </div>
             <div class="col-lg-4 text-lg-end">
                 <a href="https://wa.me/923001234567?text=Hello%20DoctorsInn%2C%20I%20am%20requesting%20a%20study%20resource%20PDF." target="_blank" class="btn btn-sm btn-outline-success fw-semibold px-3 py-2 d-inline-flex align-items-center gap-1" style="border-radius: 6px;">
-                    <img src="{{ asset('student/img/icons/whatsapp.png') }}" class="btn-ic" alt="" width="15" height="15"> Request Resource
+                    <i class="fa-brands fa-whatsapp" aria-hidden="true"></i> Request Resource
                 </a>
             </div>
         </div>

@@ -4,7 +4,7 @@
 @section('content')
     <div class="std-card p-4 p-md-5 text-center">
         <div class="mb-3" style="width: 56px; height: 56px; margin: 0 auto; border-radius: 50%; background: #FEF2F2; display: flex; align-items: center; justify-content: center;">
-            <img src="{{ asset('student/img/icons/warning.png') }}" alt="" width="26" height="26">
+            <i class="fa-solid fa-triangle-exclamation text-danger" style="font-size: 24px;" aria-hidden="true"></i>
         </div>
         <h1 class="h5 fw-bold text-dark mb-2">Certificate Revoked</h1>
         <p class="text-muted text-sm mb-1">

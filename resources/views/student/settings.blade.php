@@ -11,7 +11,7 @@
         </div>
         <div class="d-flex align-items-center gap-2">
             <span class="badge-status badge-status-success">
-                <img src="{{ asset('student/img/icons/check-circle.png') }}" class="pill-ic" alt="" width="14" height="14"> Enrolled Medical Aspirant
+                <i class="fa-solid fa-circle-check" aria-hidden="true"></i> Enrolled Medical Aspirant
             </span>
         </div>
     </div>
@@ -27,16 +27,16 @@
                         <span class="badge-status badge-status-primary">{{ $studentData['target_exam'] }} 2026</span>
                     </div>
                     <div class="text-muted text-xs mb-1">
-                        <img src="{{ asset('student/img/icons/mail.png') }}" class="meta-ic me-1" alt="" width="14" height="14"> {{ $studentData['email'] }}
+                        <i class="fa-regular fa-envelope me-1" aria-hidden="true"></i> {{ $studentData['email'] }}
                     </div>
                     <div class="text-muted text-xs">
-                        <img src="{{ asset('student/img/icons/calendar.png') }}" class="meta-ic me-1" alt="" width="14" height="14"> Enrolled since {{ $studentData['joined_date'] }}
+                        <i class="fa-regular fa-calendar me-1" aria-hidden="true"></i> Enrolled since {{ $studentData['joined_date'] }}
                     </div>
                 </div>
             </div>
             <div class="col-md-4 text-md-end">
                 <a href="https://wa.me/923001234567?text=Hello%20DoctorsInn%2C%20I%20am%20contacting%20regarding%20my%20student%20profile." target="_blank" class="btn btn-sm btn-outline-success fw-semibold px-3 py-2 text-xs d-inline-flex align-items-center gap-1" style="border-radius: 6px;">
-                    <img src="{{ asset('student/img/icons/whatsapp.png') }}" class="btn-ic" alt="" width="15" height="15"> Coordinator Desk
+                    <i class="fa-brands fa-whatsapp" aria-hidden="true"></i> Coordinator Desk
                 </a>
             </div>
         </div>
@@ -120,7 +120,7 @@
                         <h3 class="h6 fw-bold text-dark mb-0">Personal Information</h3>
                         <span class="text-muted text-xs">Update your display name, phone, and target exam</span>
                     </div>
-                    <img src="{{ asset('student/img/icons/id-card.png') }}" class="btn-ic" alt="" width="17" height="17" style="width: 17px; height: 17px;">
+                    <i class="fa-regular fa-id-card" aria-hidden="true"></i>
                 </div>
 
                 <form action="{{ route('student.settings.update') }}" method="POST">
@@ -175,7 +175,7 @@
                             <h3 class="h6 fw-bold text-dark mb-0">Security</h3>
                             <span class="text-muted text-xs">Set a password for direct login</span>
                         </div>
-                        <img src="{{ asset('student/img/icons/key.png') }}" class="btn-ic" alt="" width="17" height="17" style="width: 17px; height: 17px;">
+                        <i class="fa-solid fa-key" aria-hidden="true"></i>
                     </div>
 
                     <form action="{{ route('student.settings.update') }}" method="POST">
@@ -204,7 +204,7 @@
                 <div class="std-card p-4">
                     <div class="d-flex align-items-center gap-3 mb-2">
                         <div style="width: 38px; height: 38px; border-radius: 8px; background: #F1F5F9; display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
-                            <img src="{{ asset('student/img/icons/headset.png') }}" class="tile-ic" alt="" width="26" height="26">
+                            <i class="fa-solid fa-headset" style="font-size: 20px;" aria-hidden="true"></i>
                         </div>
                         <div>
                             <h4 class="fw-bold text-dark mb-0" style="font-size: 14px;">Academic Coordinator Desk</h4>
@@ -215,7 +215,7 @@
                         Need assistance with test timings, batch schedules, or lecture playback? Contact your coordinator.
                     </p>
                     <a href="https://wa.me/923001234567?text=Hello%20DoctorsInn%20Academic%20Desk%2C%20I%20need%20student%20assistance." target="_blank" class="btn btn-sm btn-outline-success w-100 py-2 fw-semibold d-flex align-items-center justify-content-center gap-2" style="border-radius: 6px;">
-                        <img src="{{ asset('student/img/icons/whatsapp.png') }}" class="btn-ic" alt="" width="15" height="15">
+                        <i class="fa-brands fa-whatsapp" aria-hidden="true"></i>
                         <span>WhatsApp (+92 300 1234567)</span>
                     </a>
                 </div>

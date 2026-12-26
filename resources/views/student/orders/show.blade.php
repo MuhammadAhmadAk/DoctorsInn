@@ -156,7 +156,7 @@
                         <h2 class="h6 fw-bold text-dark mb-0">Order Information</h2>
                         <span class="text-muted" style="font-size: 12px;">Recorded details for this order</span>
                     </div>
-                    <img src="{{ asset('student/img/icons/document.png') }}" class="btn-ic" alt="" width="17" height="17" style="width: 17px; height: 17px;">
+                    <i class="fa-solid fa-receipt text-muted" style="font-size: 16px;" aria-hidden="true"></i>
                 </div>
 
                 <div class="order-info-grid">
@@ -205,15 +205,15 @@
                         <h2 class="h6 fw-bold text-dark mb-0">Course Information</h2>
                         <span class="text-muted" style="font-size: 12px;">Course linked to this order</span>
                     </div>
-                    <img src="{{ asset('student/img/icons/courses.png') }}" class="btn-ic" alt="" width="17" height="17" style="width: 17px; height: 17px;">
+                    <i class="fa-solid fa-graduation-cap text-muted" style="font-size: 16px;" aria-hidden="true"></i>
                 </div>
 
                 <div class="order-course-box">
                     @if (! empty($course?->image))
                         <img src="{{ asset($course->image) }}" alt="{{ $course->title }}" class="order-course-thumb">
                     @else
-                        <div class="order-course-icon">
-                            <img src="{{ asset('student/img/icons/cap.png') }}" alt="" width="26" height="26" style="display: block; object-fit: contain;">
+                        <div class="order-course-icon text-primary">
+                            <i class="fa-solid fa-graduation-cap" style="font-size: 22px;" aria-hidden="true"></i>
                         </div>
                     @endif
                     <div>
@@ -252,7 +252,7 @@
                         <h2 class="h6 fw-bold text-dark mb-0">Payment Summary</h2>
                         <span class="text-muted" style="font-size: 12px;">Amounts stored with your order</span>
                     </div>
-                    <img src="{{ asset('student/img/icons/award.png') }}" class="btn-ic" alt="" width="17" height="17" style="width: 17px; height: 17px;">
+                    <i class="fa-solid fa-award text-muted" style="font-size: 16px;" aria-hidden="true"></i>
                 </div>
 
                 <table class="order-amount-table" role="presentation">

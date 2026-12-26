@@ -40,14 +40,14 @@
                 {{-- Flash Notifications --}}
                 @if (session('success'))
                     <div class="alert alert-success d-flex align-items-center mb-4 py-2 px-3 rounded-3" role="alert" style="font-size: 13.5px; border-left: 4px solid #10b981;">
-                        <img src="{{ asset('student/img/icons/check-circle.png') }}" class="pill-ic me-2" alt="" width="16" height="16">
+                        <i class="fa-solid fa-circle-check text-success me-2" aria-hidden="true"></i>
                         <div>{{ session('success') }}</div>
                     </div>
                 @endif
 
                 @if (session('warning'))
                     <div class="alert alert-warning d-flex align-items-center mb-4 py-2 px-3 rounded-3" role="alert" style="font-size: 13.5px; border-left: 4px solid #f59e0b;">
-                        <img src="{{ asset('student/img/icons/warning.png') }}" class="pill-ic me-2" alt="" width="16" height="16">
+                        <i class="fa-solid fa-triangle-exclamation text-warning me-2" aria-hidden="true"></i>
                         <div>{{ session('warning') }}</div>
                     </div>
                 @endif

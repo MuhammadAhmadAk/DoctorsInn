@@ -14,7 +14,7 @@
 
 @if ($announcements->isEmpty())
     <div class="std-card p-4 text-center">
-        <img src="{{ asset('student/img/icons/document.png') }}" alt="" width="42" height="42" class="mb-2 opacity-75">
+        <i class="fa-solid fa-bullhorn text-muted mb-2" style="font-size: 28px;" aria-hidden="true"></i>
         <h2 class="h6 fw-bold mb-1">No announcements yet</h2>
         <p class="text-muted small mb-0">New updates from your instructors and the DoctorsInn team will appear here.</p>
     </div>

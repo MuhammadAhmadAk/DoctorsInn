@@ -52,7 +52,7 @@
         </div>
         <div class="d-flex align-items-center gap-2">
             <span class="badge-status badge-status-success">
-                <img src="{{ asset('student/img/icons/check-circle.png') }}" class="pill-ic" alt="" width="14" height="14"> PMDC 2026 Engine Active
+                <i class="fa-solid fa-circle-check" aria-hidden="true"></i> PMDC 2026 Engine Active
             </span>
         </div>
     </div>
@@ -62,7 +62,7 @@
         <div class="col-sm-6 col-xl-3">
             <div class="std-kpi">
                 <div class="std-kpi-icon">
-                    <img src="{{ asset('student/img/icons/layers.png') }}" class="kpi-ic" alt="" width="22" height="22">
+                    <i class="fa-solid fa-layer-group" aria-hidden="true"></i>
                 </div>
                 <div>
                     <div class="std-kpi-val">{{ count($tests) }}</div>
@@ -74,7 +74,7 @@
         <div class="col-sm-6 col-xl-3">
             <div class="std-kpi">
                 <div class="std-kpi-icon">
-                    <img src="{{ asset('student/img/icons/clipboard-check.png') }}" class="kpi-ic" alt="" width="22" height="22">
+                    <i class="fa-solid fa-clipboard-check" aria-hidden="true"></i>
                 </div>
                 <div>
                     <div class="std-kpi-val">{{ $stats['tests_completed'] }}</div>
@@ -86,7 +86,7 @@
         <div class="col-sm-6 col-xl-3">
             <div class="std-kpi">
                 <div class="std-kpi-icon">
-                    <img src="{{ asset('student/img/icons/progress.png') }}" class="kpi-ic" alt="" width="22" height="22">
+                    <i class="fa-solid fa-chart-line" aria-hidden="true"></i>
                 </div>
                 <div>
                     <div class="std-kpi-val">{{ $stats['avg_score'] }}%</div>
@@ -98,7 +98,7 @@
         <div class="col-sm-6 col-xl-3">
             <div class="std-kpi">
                 <div class="std-kpi-icon">
-                    <img src="{{ asset('student/img/icons/trophy.png') }}" class="kpi-ic" alt="" width="22" height="22">
+                    <i class="fa-solid fa-trophy" aria-hidden="true"></i>
                 </div>
                 <div>
                     <div class="std-kpi-val">{{ $stats['highest_score'] }}%</div>
@@ -159,16 +159,16 @@
 
                     {{-- Meta Badges --}}
                     <div class="d-flex align-items-center justify-content-between border-top border-bottom py-2 mb-3 text-xs text-muted">
-                        <span><img src="{{ asset('student/img/icons/clock.png') }}" class="meta-ic me-1" alt="" width="14" height="14"> {{ $duration }} Mins</span>
-                        <span><img src="{{ asset('student/img/icons/checklist.png') }}" class="meta-ic me-1" alt="" width="14" height="14"> {{ $questions }} MCQs</span>
-                        <span><img src="{{ asset('student/img/icons/users.png') }}" class="meta-ic me-1" alt="" width="14" height="14"> {{ $test['attempts'] ?? '1.2k+' }}</span>
+                        <span><i class="fa-regular fa-clock me-1" aria-hidden="true"></i> {{ $duration }} Mins</span>
+                        <span><i class="fa-solid fa-list-check me-1" aria-hidden="true"></i> {{ $questions }} MCQs</span>
+                        <span><i class="fa-solid fa-users me-1" aria-hidden="true"></i> {{ $test['attempts'] ?? '1.2k+' }}</span>
                     </div>
 
                     {{-- Action CTA --}}
                     <div class="mt-auto">
                         <a href="{{ route('test.take', $slug) }}" class="btn btn-sm btn-primary w-100 py-2 fw-semibold d-inline-flex align-items-center justify-content-center gap-2" style="border-radius: 6px;">
                             <span>Start Online Test</span>
-                            <img src="{{ asset('student/img/icons/arrow-right-w.png') }}" class="btn-ic" alt="" width="13" height="13">
+                            <i class="fa-solid fa-arrow-right" aria-hidden="true"></i>
                         </a>
                     </div>
                 </div>
@@ -189,7 +189,7 @@
             <div class="col-lg-8">
                 <div class="d-flex align-items-center gap-3">
                     <div style="width: 44px; height: 44px; border-radius: 8px; background: #F1F5F9; display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
-                        <img src="{{ asset('student/img/icons/bulb.png') }}" class="tile-ic" alt="" width="26" height="26">
+                        <i class="fa-regular fa-lightbulb" style="font-size: 20px;" aria-hidden="true"></i>
                     </div>
                     <div>
                         <h3 class="h6 fw-bold text-dark mb-1">MDCAT Speed Strategy: 45-Second Allocation</h3>
