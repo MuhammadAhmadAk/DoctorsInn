@@ -143,7 +143,12 @@ class ImageOptimizerService
             return false;
         }
 
-        $normalized = strtolower($head);
+        $trimmed = ltrim(preg_replace('/^\xEF\xBB\xBF/', '', $head) ?? $head);
+        if (! str_starts_with($trimmed, '<')) {
+            return false;
+        }
+
+        $normalized = strtolower($trimmed);
 
         return str_contains($normalized, '<svg')
             || (str_contains($normalized, '<?xml') && str_contains($normalized, 'svg'));

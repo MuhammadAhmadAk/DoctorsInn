@@ -58,6 +58,23 @@ class UploadSvgSecurityTest extends TestCase
         $response->assertSessionHasErrors('images.hero_image');
     }
 
+    public function test_raster_png_with_xmp_xml_metadata_is_accepted(): void
+    {
+        $png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=')
+            . '<?xml version="1.0"?><x:xmpmeta>svg-safe-metadata</x:xmpmeta>';
+
+        $file = UploadedFile::fake()->createWithContent('photo-with-xmp.png', $png)->mimeType('image/png');
+        $stored = ImageOptimizerService::storeOptimized($file, 'cms');
+
+        $this->assertNotNull($stored);
+        $this->assertStringStartsWith('uploads/cms/', $stored);
+
+        $abs = public_path($stored);
+        if (is_file($abs)) {
+            @unlink($abs);
+        }
+    }
+
     public function test_jpeg_png_and_webp_uploads_still_store_as_optimized_images(): void
     {
         $created = [];
