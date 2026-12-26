@@ -11,7 +11,7 @@
             overflow: hidden;
             background: linear-gradient(135deg, #F8F7FF 0%, #FFFFFF 58%, #F1EEFF 100%) !important;
             background-image: linear-gradient(135deg, #F8F7FF 0%, #FFFFFF 58%, #F1EEFF 100%) !important;
-            padding: 36px 0 0;
+            padding: 96px 0 0;
         }
         .hero-clean::before {
             content: '';
@@ -135,7 +135,7 @@
         }
         @media (max-width: 991.98px) {
             .hero-clean {
-                padding: 24px 0 0;
+                padding: 76px 0 0;
             }
             .hero-clean .hero-content-col {
                 padding: 10px 0 24px;
