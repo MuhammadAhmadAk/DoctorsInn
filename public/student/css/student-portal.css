@@ -214,8 +214,18 @@ body {
     box-shadow: 0 2px 10px rgba(92, 50, 255, 0.25);
 }
 .student-sidebar .sidebar-link.active i {
-    color: #FFFFFF;
+    color: #FFFFFF !important;
 }
+.student-sidebar .sidebar-link i.ic-primary { color: #5C32FF; }
+.student-sidebar .sidebar-link i.ic-blue { color: #2563EB; }
+.student-sidebar .sidebar-link i.ic-purple { color: #7C3AED; }
+.student-sidebar .sidebar-link i.ic-teal { color: #0D9488; }
+.student-sidebar .sidebar-link i.ic-emerald { color: #10B981; }
+.student-sidebar .sidebar-link i.ic-amber { color: #D97706; }
+.student-sidebar .sidebar-link i.ic-orange { color: #EA580C; }
+.student-sidebar .sidebar-link i.ic-indigo { color: #4F46E5; }
+.student-sidebar .sidebar-link i.ic-sky { color: #0284C7; }
+.student-sidebar .sidebar-link i.ic-whatsapp { color: #16A34A; }
 .student-sidebar .sidebar-link.text-danger i {
     color: #DC2626;
 }
