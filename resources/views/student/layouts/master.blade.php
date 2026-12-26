@@ -67,16 +67,25 @@
             const backdrop = document.getElementById('sidebarBackdrop');
 
             if (toggleBtn && sidebar) {
+                function setSidebarOpen(open) {
+                    sidebar.classList.toggle('show', open);
+                    if (backdrop) backdrop.classList.toggle('show', open);
+                    toggleBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+                }
                 toggleBtn.addEventListener('click', function() {
-                    sidebar.classList.toggle('show');
-                    if (backdrop) backdrop.classList.toggle('show');
+                    setSidebarOpen(!sidebar.classList.contains('show'));
                 });
-            }
-            if (backdrop && sidebar) {
-                backdrop.addEventListener('click', function() {
-                    sidebar.classList.remove('show');
-                    backdrop.classList.remove('show');
+                document.addEventListener('keydown', function(event) {
+                    if (event.key === 'Escape' && sidebar.classList.contains('show')) {
+                        setSidebarOpen(false);
+                        toggleBtn.focus();
+                    }
                 });
+                if (backdrop) {
+                    backdrop.addEventListener('click', function() {
+                        setSidebarOpen(false);
+                    });
+                }
             }
         });
     </script>

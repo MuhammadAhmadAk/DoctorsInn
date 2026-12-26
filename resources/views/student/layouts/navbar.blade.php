@@ -16,7 +16,7 @@
 <header class="student-navbar">
     <!-- Left: Mobile Toggle & Study Streak -->
     <div class="d-flex align-items-center gap-3">
-        <button type="button" class="btn btn-sm btn-light d-lg-none p-2 border rounded-3" id="sidebarToggleBtn" aria-label="Toggle Sidebar">
+        <button type="button" class="btn btn-sm btn-light d-lg-none p-2 border rounded-3" id="sidebarToggleBtn" aria-label="Toggle Sidebar" aria-controls="studentSidebar" aria-expanded="false">
             <img src="{{ asset('student/img/icons/menu.png') }}" alt="" width="16" height="16" style="display: block; object-fit: contain;">
         </button>
 

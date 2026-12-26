@@ -9,7 +9,7 @@
 
 <header class="admin-navbar">
     <div class="d-flex align-items-center gap-3">
-        <button class="sidebar-toggle-btn" aria-label="Toggle Navigation">
+        <button class="sidebar-toggle-btn" aria-label="Toggle Navigation" aria-controls="adminSidebar" aria-expanded="false">
             <i class="fa-solid fa-bars"></i>
         </button>
 

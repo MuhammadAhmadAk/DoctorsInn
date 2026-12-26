@@ -1260,3 +1260,59 @@ body {
 }
 
 
+
+/* Post-deployment accessibility + mobile drawer touch targets */
+a:focus-visible,
+button:focus-visible,
+[role="button"]:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+[tabindex]:focus-visible {
+    outline: 3px solid #8c6aff !important;
+    outline-offset: 2px !important;
+}
+
+@media (max-width: 991.98px) {
+    .admin-sidebar .sidebar-link {
+        min-height: 44px;
+        padding: 11px 12px;
+        font-size: 13.5px;
+    }
+
+    .sidebar-toggle-btn {
+        min-width: 44px;
+        min-height: 44px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        margin-left: -8px;
+    }
+
+    .admin-content .btn-adm,
+    .admin-content .btn-sm {
+        min-height: 44px;
+        min-width: 44px;
+        justify-content: center;
+    }
+
+    .admin-content .form-control,
+    .admin-content .form-select,
+    .admin-content .form-control-sm,
+    .admin-content .form-select-sm {
+        min-height: 44px;
+    }
+
+    .admin-content .adm-pg-nav,
+    .admin-content .adm-pg-num,
+    .admin-content .adm-pg-select {
+        min-width: 44px;
+        min-height: 44px;
+    }
+
+    .admin-content .action-btn,
+    .admin-content .curriculum-action {
+        min-width: 44px;
+        min-height: 44px;
+    }
+}

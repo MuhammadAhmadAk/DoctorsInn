@@ -10,7 +10,7 @@
             <div class="row gx-40 align-items-center">
                 <div class="col-xl-7">
                     <div class="hero-style2"><span class="sub-title wow animate__fadeInUp" data-wow-delay="0.2s">{{ $cms['hero_subtitle'] ?? 'PREPARE. PRACTICE. SUCCEED.' }}</span>
-                        <h2 class="hero-title"><span class="title1 wow animate__fadeInUp" data-wow-delay="0.4s">{{ $cms['hero_title_1'] ?? 'Crack MDCAT,' }}</span> <span class="title2 wow animate__fadeInUp" data-wow-delay="0.6s">{{ $cms['hero_title_2'] ?? 'Build Your Medical Career' }}</span></h2>
+                        <h1 class="hero-title"><span class="title1 wow animate__fadeInUp" data-wow-delay="0.4s">{{ $cms['hero_title_1'] ?? 'Crack MDCAT,' }}</span> <span class="title2 wow animate__fadeInUp" data-wow-delay="0.6s">{{ $cms['hero_title_2'] ?? 'Build Your Medical Career' }}</span></h1>
                         <p class="hero-text wow animate__fadeInUp" data-wow-delay="0.8s">{{ $cms['hero_description'] ?? 'DoctorsInnElite provides structured MDCAT preparation, expert-led course, and full-length mock tests to help you secure your seat in top medical colleges.' }}</p>
                         <div class="btn-wrap wow animate__fadeInUp" data-wow-delay="0.9s">
                             <a href="{{ route('contact') }}" class="th-btn">{{ $cms['hero_btn_1_text'] ?? 'ENROLL NOW' }} <svg class="ms-2" width="16"

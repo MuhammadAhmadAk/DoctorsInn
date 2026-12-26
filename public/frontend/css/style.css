@@ -38375,3 +38375,75 @@ textarea {
         font-size: 14.5px;
     }
 }
+
+/* ====================================================================
+   POST-DEPLOYMENT UI/UX REFINEMENTS (responsive + keyboard access)
+   ==================================================================== */
+
+/* Visible keyboard focus without changing pointer interactions */
+a:focus-visible,
+button:focus-visible,
+[role="button"]:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+[tabindex]:focus-visible {
+    outline: 3px solid #5c32ff !important;
+    outline-offset: 2px !important;
+}
+
+/* Promo CTA cards: tighten rhythm and stop the fixed tablet column width */
+.cta-area-2 .cta-card2 .btn-wrap {
+    margin-top: 24px !important;
+}
+
+@media (max-width: 1199.98px) {
+    .cta-area-2 .cta-card2 .title-area {
+        width: 100%;
+        min-width: 0;
+    }
+
+    .cta-area-2 .cta-card2 .box-thumb {
+        display: none;
+    }
+}
+
+@media (max-width: 991.98px) {
+    .cta-area-2 .cta-card2 {
+        padding: 36px 32px;
+    }
+
+    .cta-area-2 .cta-card2 .box-thumb {
+        display: none;
+    }
+
+    .cta-area-2 .cta-card2 .sec-title {
+        font-size: clamp(22px, 4vw, 28px) !important;
+    }
+}
+
+@media (max-width: 575.98px) {
+    .cta-area-2 .cta-card2 {
+        padding: 28px 22px;
+    }
+
+    .cta-area-2 .cta-card2 .btn-wrap {
+        margin-top: 20px !important;
+    }
+
+    .cta-area-2 .cta-card2 .btn-wrap .th-btn {
+        width: 100%;
+        min-height: 48px;
+    }
+
+    /* Keep footer links/copyright clear of the fixed WhatsApp + scroll-top buttons */
+    .footer-wrapper .copyright-wrap {
+        padding-bottom: 112px;
+    }
+}
+
+@media (min-width: 576px) {
+    .footer-wrapper .copyright-wrap {
+        padding-bottom: 120px;
+    }
+}

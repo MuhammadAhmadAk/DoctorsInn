@@ -1,4 +1,4 @@
-<aside class="admin-sidebar">
+<aside class="admin-sidebar" id="adminSidebar">
     <!-- Brand Header with White Logo -->
     <div class="sidebar-brand">
         <a href="{{ route('admin.dashboard') }}" class="d-flex align-items-center justify-content-between w-100 text-decoration-none">

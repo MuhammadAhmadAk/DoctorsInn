@@ -3,7 +3,7 @@
 @section('meta_description', 'Complete your enrollment on DoctorsInnElite. Pay securely through Safepay and get instant access to your preparation course.')
 @section('content')
 
-    <div class="breadcumb-wrapper" data-bg-src="{{ asset('frontend/img/bg/hero-bg1.webp') }}">
+    <div class="breadcumb-wrapper">
         <div class="container">
             <div class="row">
                 <div class="col-lg-7">
@@ -24,15 +24,26 @@
     <style>
         .co-card { background: #fff; border: 1px solid #ece8f7; border-radius: 8px; box-shadow: 0 12px 32px rgba(5, 3, 16, .04); }
         .co-panel { padding: 32px; }
-        .co-section + .co-section { border-top: 1px solid #f0edf9; margin-top: 28px; padding-top: 28px; }
+        .co-section + .co-section,
+        .co-section + form > .co-section,
+        .co-section + form + form > .co-section:first-of-type { border-top: 1px solid #f0edf9; margin-top: 28px; padding-top: 28px; }
         .co-section-head { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 20px; }
         .co-step-num { width: 26px; height: 26px; border-radius: 50%; background: #f1eefb; color: var(--theme-color); font-size: .8rem; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; margin-top: 2px; }
         .co-section-title { font-size: 1.05rem; font-weight: 700; color: #050310; margin: 0 0 2px; }
         .co-section-sub { font-size: .82rem; color: #6d6884; margin: 0; }
         .co-label { font-size: .85rem; font-weight: 600; color: #37324d; margin-bottom: 6px; }
-        .co-input { border-radius: 8px; border: 1px solid #ddd7ef; padding: 11px 14px; font-size: .95rem; }
+        .co-input { border-radius: 8px; border: 1px solid #ddd7ef; padding: 11px 14px; font-size: .95rem; min-height: 48px; }
         .co-input:focus { border-color: var(--theme-color); box-shadow: 0 0 0 3px rgba(92, 50, 255, .12); }
-        .co-pay { border-radius: 8px; padding: 15px 20px; font-weight: 700; }
+        .co-coupon-form { display: flex; align-items: stretch; gap: 10px; }
+        .co-coupon-form .co-input { flex: 1 1 auto; min-width: 0; }
+        .co-coupon-form .btn { border-radius: 8px; white-space: nowrap; flex: 0 0 auto; min-height: 48px; font-weight: 600; }
+        .co-pay { border-radius: 8px; padding: 15px 20px; font-weight: 700; min-height: 52px; }
+        .co-pay:disabled { background: #dad6e8 !important; border-color: #dad6e8 !important; color: #625d78 !important; box-shadow: none !important; cursor: not-allowed; opacity: 1; }
+        .co-pay:disabled::before,
+        .co-pay:disabled::after { display: none !important; content: none !important; }
+        .co-pay-total { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: #f8f7fc; border: 1px solid #efecf8; border-radius: 8px; padding: 12px 16px; margin-bottom: 14px; }
+        .co-pay-total span { font-size: .85rem; color: #5a5570; }
+        .co-pay-total strong { font-size: 1.15rem; color: var(--theme-color); line-height: 1; }
         .co-paynote { display: flex; gap: 12px; align-items: flex-start; background: #f8f7fc; border: 1px solid #efecf8; border-radius: 8px; padding: 14px 16px; margin-bottom: 20px; }
         .co-paynote i { color: var(--theme-color); font-size: 1rem; margin-top: 2px; }
         .co-paynote-text { font-size: .85rem; color: #5a5570; line-height: 1.55; margin: 0; }
@@ -55,19 +66,37 @@
         .co-step-dot { width: 30px; height: 30px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: .8rem; font-weight: 700; flex-shrink: 0; }
         .co-step-line { height: 2px; width: 52px; flex-shrink: 0; margin: 0 10px; }
         .co-step-label { font-size: .85rem; font-weight: 600; margin-left: 8px; }
-        @media (max-width: 991.98px) {
-            .breadcumb-wrapper::before {
-                content: "";
-                position: absolute;
-                inset: 0;
-                background: rgba(255, 255, 255, .82);
-                z-index: 0;
-            }
+        .co-card a:focus-visible,
+        .co-card button:focus-visible,
+        .co-card .co-input:focus-visible {
+            outline: 3px solid rgba(92, 50, 255, .75) !important;
+            outline-offset: 2px !important;
         }
+        .co-card .btn-sm {
+            min-height: 44px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            padding-top: 0;
+            padding-bottom: 0;
+        }
+
+        /* Checkout is a task page: keep floating action buttons off the form */
+        body:has(.th-checkout-wrapper) .floating-whatsapp-wrap,
+        body:has(.th-checkout-wrapper) .scroll-top {
+            display: none !important;
+        }
+
         @media (max-width: 767.98px) {
             .co-panel { padding: 22px; }
             .co-step-label { display: none; }
             .co-step-line { width: 34px; margin: 0 6px; }
+        }
+        @media (max-width: 374.98px) {
+            .co-panel { padding: 18px; }
+            .co-card.sticky-lg-top { padding: 20px !important; }
+            .co-coupon-form { flex-direction: column; }
+            .co-coupon-form .btn { width: 100%; }
         }
     </style>
 
@@ -124,7 +153,7 @@
                                 </div>
                             </div>
 
-                            <form method="POST" action="{{ route('courses.enroll', $course->slug) }}">
+                            <form method="POST" action="{{ route('courses.enroll', $course->slug) }}" data-co-submit data-pending-label="Enrolling…">
                                 @csrf
                                 <button type="submit" class="th-btn w-100 co-pay">
                                     <i class="fal fa-graduation-cap me-2"></i>Enroll Free
@@ -156,18 +185,25 @@
                                         <a href="{{ route('checkout', ['course' => $course->slug]) }}" class="btn btn-sm btn-outline-secondary" style="border-radius: 8px;">Remove</a>
                                     </div>
                                 @else
-                                    <form method="POST" action="{{ route('checkout.coupon', $course->slug) }}" class="d-flex gap-2">
+                                    <form method="POST" action="{{ route('checkout.coupon', $course->slug) }}" class="co-coupon-form">
                                         @csrf
-                                        <input type="text" name="coupon_code" class="form-control co-input" placeholder="Enter coupon code" value="{{ old('coupon_code') }}" maxlength="40" required>
-                                        <button type="submit" class="btn btn-dark px-3" style="border-radius: 8px; white-space: nowrap;">Apply</button>
+                                        <label for="co-coupon" class="visually-hidden">Coupon code</label>
+                                        <input type="text" id="co-coupon" name="coupon_code" class="form-control co-input" placeholder="Enter coupon code" value="{{ old('coupon_code') }}" maxlength="40" autocomplete="off" @error('coupon_code') aria-invalid="true" aria-describedby="co-coupon-error" @enderror required>
+                                        <button type="submit" class="btn btn-dark px-3">Apply</button>
                                     </form>
                                 @endif
                                 @if (! empty($couponError))
-                                    <div class="alert alert-danger rounded-3 mt-3 mb-0 py-2 px-3" style="font-size: .85rem;">{{ $couponError }}</div>
+                                    <div class="alert alert-danger rounded-3 mt-3 mb-0 py-2 px-3" style="font-size: .85rem;" role="alert" id="co-coupon-error">{{ $couponError }}</div>
                                 @endif
                             </div>
 
-                            <form method="POST" action="{{ route('checkout.pay', $course->slug) }}">
+                            @if ($pendingOrder)
+                                <form id="co-verify-form" method="POST" action="{{ route('checkout.status', $pendingOrder->reference) }}" class="d-none">
+                                    @csrf
+                                </form>
+                            @endif
+
+                            <form method="POST" action="{{ route('checkout.pay', $course->slug) }}" data-co-submit data-pending-label="Redirecting to secure checkout…">
                                 @csrf
                                 <input type="hidden" name="coupon_code" value="{{ $couponCode }}">
 
@@ -209,13 +245,15 @@
                                         </div>
                                     </div>
 
-                                    <div class="co-paynote">
-                                        <i class="fal fa-shield-check"></i>
-                                        <p class="co-paynote-text">
-                                            You will be redirected to Safepay's secure checkout page to complete the payment.
-                                            Your payment details are entered there and never stored on DoctorsInn.
-                                        </p>
-                                    </div>
+                                    @if ($gatewayReady)
+                                        <div class="co-paynote">
+                                            <i class="fal fa-shield-check"></i>
+                                            <p class="co-paynote-text">
+                                                You will be redirected to Safepay's secure checkout page to complete the payment.
+                                                Your payment details are entered there and never stored on DoctorsInn.
+                                            </p>
+                                        </div>
+                                    @endif
 
                                     @if ($pendingOrder)
                                         <div class="rounded-3 mb-4 p-3" style="background: #f8f7fc; border: 1px solid #efecf8;">
@@ -224,25 +262,33 @@
                                                 Reference <strong>{{ $pendingOrder->reference }}</strong> — {{ $pendingOrder->amountLabel() }}.
                                                 If you already paid, verify it now. Otherwise start a fresh payment below.
                                             </p>
-                                            <form method="POST" action="{{ route('checkout.status', $pendingOrder->reference) }}">
-                                                @csrf
-                                                <button type="submit" class="btn btn-sm btn-dark" style="border-radius: 8px;">
-                                                    <i class="fal fa-sync me-1"></i>Verify payment
-                                                </button>
-                                            </form>
+                                            <button type="submit" form="co-verify-form" class="btn btn-sm btn-dark" style="border-radius: 8px;">
+                                                <i class="fal fa-sync me-1"></i>Verify payment
+                                            </button>
                                         </div>
                                     @endif
 
                                     @if (! $gatewayReady)
-                                        <div class="alert alert-warning rounded-3">
+                                        <div class="alert alert-warning rounded-3 mb-4" id="co-gateway-warning" role="alert">
                                             <i class="fal fa-triangle-exclamation me-1"></i>
                                             Online payments are being set up. Please contact the academic desk to enroll in this course.
                                         </div>
                                     @endif
 
-                                    <button type="submit" class="th-btn w-100 co-pay" @disabled(! $gatewayReady)>
-                                        Continue to Pay {{ $finalLabel }}
-                                    </button>
+                                    <div class="co-pay-total d-lg-none">
+                                        <span>Total payable</span>
+                                        <strong>{{ $finalLabel }}</strong>
+                                    </div>
+
+                                    @if ($gatewayReady)
+                                        <button type="submit" class="th-btn w-100 co-pay">
+                                            Continue to Pay {{ $finalLabel }}
+                                        </button>
+                                    @else
+                                        <button type="submit" class="th-btn w-100 co-pay" disabled aria-describedby="co-gateway-warning">
+                                            <i class="fal fa-lock me-2"></i>Online Payment Unavailable
+                                        </button>
+                                    @endif
 
                                     <div class="co-trust">
                                         <span><i class="fas fa-lock"></i>SSL secured</span>
@@ -310,18 +356,34 @@
 
                         <div class="co-next">
                             <div class="co-next-title">What happens next</div>
-                            <div class="co-next-item">
-                                <i class="fas fa-circle"></i>
-                                <span>Complete your payment on Safepay's secure page.</span>
-                            </div>
-                            <div class="co-next-item">
-                                <i class="fas fa-circle"></i>
-                                <span>Your payment is confirmed automatically, usually within seconds.</span>
-                            </div>
-                            <div class="co-next-item">
-                                <i class="fas fa-circle"></i>
-                                <span>The classroom unlocks on this account immediately.</span>
-                            </div>
+                            @if ($course->isFree())
+                                <div class="co-next-item">
+                                    <i class="fas fa-circle"></i>
+                                    <span>Click Enroll Free — there is no payment for this course.</span>
+                                </div>
+                                <div class="co-next-item">
+                                    <i class="fas fa-circle"></i>
+                                    <span>The classroom unlocks on this account immediately.</span>
+                                </div>
+                            @elseif ($gatewayReady)
+                                <div class="co-next-item">
+                                    <i class="fas fa-circle"></i>
+                                    <span>Complete your payment on Safepay's secure page.</span>
+                                </div>
+                                <div class="co-next-item">
+                                    <i class="fas fa-circle"></i>
+                                    <span>Your payment is confirmed automatically, usually within seconds.</span>
+                                </div>
+                                <div class="co-next-item">
+                                    <i class="fas fa-circle"></i>
+                                    <span>The classroom unlocks on this account immediately.</span>
+                                </div>
+                            @else
+                                <div class="co-next-item">
+                                    <i class="fas fa-circle"></i>
+                                    <span>Online checkout is not available right now. Contact the academic desk to complete your enrollment.</span>
+                                </div>
+                            @endif
                         </div>
 
                         <div class="text-center mt-4 pt-3" style="border-top: 1px solid #f0edf9;">
@@ -337,5 +399,39 @@
 
         </div>
     </section>
+
+    <script>
+        (function () {
+            function resetButtons() {
+                document.querySelectorAll('[data-co-submit] [type="submit"]').forEach(function (btn) {
+                    if (btn.dataset.coLabel !== undefined) {
+                        btn.innerHTML = btn.dataset.coLabel;
+                        btn.disabled = false;
+                    }
+                });
+            }
+
+            document.querySelectorAll('[data-co-submit]').forEach(function (form) {
+                form.addEventListener('submit', function () {
+                    var btn = form.querySelector('[type="submit"]');
+                    if (!btn || btn.disabled) {
+                        return;
+                    }
+                    if (btn.dataset.coLabel === undefined) {
+                        btn.dataset.coLabel = btn.innerHTML;
+                    }
+                    btn.disabled = true;
+                    btn.innerHTML = '<i class="fal fa-circle-notch fa-spin me-2"></i>' + (form.getAttribute('data-pending-label') || 'Please wait…');
+                });
+            });
+
+            resetButtons();
+            window.addEventListener('pageshow', function (event) {
+                if (event.persisted) {
+                    resetButtons();
+                }
+            });
+        })();
+    </script>
 
 @endsection
