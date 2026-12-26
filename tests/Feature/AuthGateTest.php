@@ -158,6 +158,36 @@ class AuthGateTest extends TestCase
         $this->get(route('admin.dashboard'))->assertRedirect(route('admin.login'));
     }
 
+    public function test_student_logout_requires_post_and_preserves_admin_session(): void
+    {
+        $this->get('/logout')->assertStatus(405);
+
+        $student = User::factory()->create([
+            'email' => 'student.postlogout@example.com',
+            'role' => 'student',
+            'password' => Hash::make('student-pass'),
+        ]);
+        $staff = User::factory()->create([
+            'email' => 'staff.postlogout@example.com',
+            'role' => 'staff',
+            'is_active' => true,
+            'password' => Hash::make('staff-pass'),
+        ]);
+
+        $this->post('/login', ['email' => $student->email, 'password' => 'student-pass'])
+            ->assertRedirect(route('home'));
+        $this->post('/admin/login', ['email' => $staff->email, 'password' => 'staff-pass'])
+            ->assertRedirect(route('admin.dashboard'));
+
+        $this->post(route('logout'))
+            ->assertRedirect(route('home'));
+
+        $this->assertFalse(session()->has('user'));
+        $this->assertGuest();
+        $this->assertSame($staff->email, session('admin_user.email'));
+        $this->get(route('admin.dashboard'))->assertOk();
+    }
+
     public function test_disabled_staff_session_is_revoked(): void
     {
         $staff = User::factory()->create(['role' => 'staff', 'is_active' => false]);

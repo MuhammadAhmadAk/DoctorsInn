@@ -78,7 +78,14 @@
                 <li><a class="dropdown-item py-2 px-3 fw-semibold text-secondary" style="font-size: 13px;" href="{{ route('student.settings') }}"><img src="{{ asset('student/img/icons/profile.png') }}" class="pill-ic me-2" alt="" width="15" height="15"> Profile &amp; Settings</a></li>
                 <li><a class="dropdown-item py-2 px-3 fw-semibold text-secondary" style="font-size: 13px;" href="{{ route('home') }}"><img src="{{ asset('student/img/icons/globe.png') }}" class="pill-ic me-2" alt="" width="15" height="15"> Main Website</a></li>
                 <li><hr class="dropdown-divider my-1"></li>
-                <li><a class="dropdown-item py-2 px-3 fw-semibold text-danger" style="font-size: 13px;" href="{{ route('logout') }}"><img src="{{ asset('student/img/icons/logout.png') }}" class="pill-ic me-2" alt="" width="15" height="15"> Logout</a></li>
+                <li>
+                    <form method="POST" action="{{ route('logout') }}">
+                        @csrf
+                        <button type="submit" class="dropdown-item py-2 px-3 fw-semibold text-danger border-0 bg-transparent w-100 text-start" style="font-size: 13px;">
+                            <img src="{{ asset('student/img/icons/logout.png') }}" class="pill-ic me-2" alt="" width="15" height="15"> Logout
+                        </button>
+                    </form>
+                </li>
             </ul>
         </div>
     </div>

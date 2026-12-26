@@ -113,10 +113,13 @@
         </li>
 
         <li class="mt-auto pt-3" style="border-top: 1px solid var(--std-border-subtle);">
-            <a href="{{ route('logout') }}" class="sidebar-link text-danger">
-                <span class="nav-ic-wrap"><img src="{{ asset('student/img/icons/logout.png') }}" class="nav-ic" alt="" width="20" height="20"></span>
-                <span>Logout</span>
-            </a>
+            <form method="POST" action="{{ route('logout') }}">
+                @csrf
+                <button type="submit" class="sidebar-link text-danger border-0 bg-transparent w-100 text-start">
+                    <span class="nav-ic-wrap"><img src="{{ asset('student/img/icons/logout.png') }}" class="nav-ic" alt="" width="20" height="20"></span>
+                    <span>Logout</span>
+                </button>
+            </form>
         </li>
     </ul>
 </aside>

@@ -297,10 +297,7 @@ class StudentAuthController extends Controller
      */
     public function logout(Request $request)
     {
-        Auth::logout();
-        session()->forget('user');
-        session()->invalidate();
-        session()->regenerateToken();
+        $this->clearStudentSession();
 
         return redirect()->route('home')->with('success', 'You have been successfully logged out.');
     }

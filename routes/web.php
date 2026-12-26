@@ -119,7 +119,7 @@ Route::get('/login', [StudentAuthController::class, 'showLoginForm'])->name('log
 Route::post('/login', [StudentAuthController::class, 'login'])->middleware('throttle:5,1')->name('login.submit');
 Route::get('/register', [StudentAuthController::class, 'showRegisterForm'])->name('register');
 Route::post('/register', [StudentAuthController::class, 'register'])->middleware('throttle:5,1')->name('register.submit');
-Route::match(['get', 'post'], '/logout', [StudentAuthController::class, 'logout'])->name('logout');
+Route::post('/logout', [StudentAuthController::class, 'logout'])->name('logout');
 
 // Google OAuth
 Route::get('/auth/google', [StudentAuthController::class, 'redirectToGoogle'])->name('auth.google');

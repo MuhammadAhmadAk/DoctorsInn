@@ -128,7 +128,14 @@
                         @if ($loggedInUser)
                             <li><a href="{{ route('student.dashboard') }}" class="fw-bold" style="color: #5C32FF;"><i class="fa-solid fa-gauge-high me-2"></i> LMS Dashboard</a></li>
                             <li><a href="{{ route('student.settings') }}"><i class="fa-regular fa-user me-2"></i> Profile &amp; Settings</a></li>
-                            <li><a href="{{ route('logout') }}" class="text-danger"><i class="fa-solid fa-arrow-right-from-bracket me-2"></i> Logout</a></li>
+                            <li>
+                                <form method="POST" action="{{ route('logout') }}">
+                                    @csrf
+                                    <button type="submit" class="text-danger border-0 bg-transparent p-0 w-100 text-start">
+                                        <i class="fa-solid fa-arrow-right-from-bracket me-2"></i> Logout
+                                    </button>
+                                </form>
+                            </li>
                         @else
                             <li><a href="{{ route('login') }}">Login</a></li>
                             <li><a href="{{ route('register') }}">Register</a></li>
@@ -241,10 +248,13 @@
                                                 </li>
                                                 <li><hr class="dropdown-divider my-1"></li>
                                                 <li>
-                                                    <a href="{{ route('logout') }}" class="dropdown-item profile-menu-item text-danger">
-                                                        <i class="fa-solid fa-arrow-right-from-bracket me-2 text-danger"></i>
-                                                        <span>Logout</span>
-                                                    </a>
+                                                    <form method="POST" action="{{ route('logout') }}">
+                                                        @csrf
+                                                        <button type="submit" class="dropdown-item profile-menu-item text-danger border-0 bg-transparent w-100 text-start">
+                                                            <i class="fa-solid fa-arrow-right-from-bracket me-2 text-danger"></i>
+                                                            <span>Logout</span>
+                                                        </button>
+                                                    </form>
                                                 </li>
                                             </ul>
                                         </div>
