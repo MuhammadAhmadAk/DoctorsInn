@@ -50,10 +50,6 @@ class ProductionConfigGuard
             $violations[] = 'MAIL_MAILER must be a real delivery transport.';
         }
 
-        if (($config['admin_2fa_enforcement'] ?? null) !== 'required') {
-            $violations[] = 'ADMIN_2FA_ENFORCEMENT must be required in production.';
-        }
-
         if (! empty($config['password_reset_show_dev_code'])) {
             $violations[] = 'PASSWORD_RESET_SHOW_DEV_CODE must be false.';
         }
@@ -73,7 +69,6 @@ class ProductionConfigGuard
             'session_driver' => config('session.driver'),
             'cache_driver' => config('cache.default'),
             'mail_mailer' => config('mail.default'),
-            'admin_2fa_enforcement' => config('admin_2fa.enforcement'),
             'password_reset_show_dev_code' => config('app.password_reset_show_dev_code'),
         ]);
     }

@@ -58,12 +58,6 @@
                 </li>
                 @endif
                 <li>
-                    <a class="dropdown-item py-2 d-flex align-items-center gap-2" href="{{ route('admin.security') }}">
-                        <i class="fa-solid fa-lock text-muted font-12" style="width: 16px;"></i>
-                        <span>Security &amp; 2FA</span>
-                    </a>
-                </li>
-                <li>
                     <a class="dropdown-item py-2 d-flex align-items-center gap-2" href="{{ route('home') }}" target="_blank">
                         <i class="fa-solid fa-globe text-muted font-12" style="width: 16px;"></i>
                         <span>Live Website</span>

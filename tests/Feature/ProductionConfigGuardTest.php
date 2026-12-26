@@ -20,7 +20,6 @@ class ProductionConfigGuardTest extends TestCase
             'session_driver' => 'file',
             'cache_driver' => 'file',
             'mail_mailer' => 'smtp',
-            'admin_2fa_enforcement' => 'required',
             'password_reset_show_dev_code' => false,
         ], $overrides);
     }
@@ -30,32 +29,6 @@ class ProductionConfigGuardTest extends TestCase
         $this->assertSame([], ProductionConfigGuard::violations($this->safeConfig()));
 
         ProductionConfigGuard::assertSafe();
-    }
-
-    public function test_admin_2fa_enforcement_must_be_required(): void
-    {
-        $this->assertSame([], ProductionConfigGuard::violations(
-            $this->safeConfig(['admin_2fa_enforcement' => 'required'])
-        ));
-
-        foreach (['optional', 'disabled', '', 'unknown', null] as $value) {
-            $violations = ProductionConfigGuard::violations(
-                $this->safeConfig(['admin_2fa_enforcement' => $value])
-            );
-
-            $this->assertContains(
-                'ADMIN_2FA_ENFORCEMENT must be required in production.',
-                $violations,
-                'Expected enforcement value to fail: ' . var_export($value, true)
-            );
-        }
-
-        $missing = $this->safeConfig();
-        unset($missing['admin_2fa_enforcement']);
-        $this->assertContains(
-            'ADMIN_2FA_ENFORCEMENT must be required in production.',
-            ProductionConfigGuard::violations($missing)
-        );
     }
 
     public function test_unsafe_production_configuration_reports_every_violation(): void
@@ -70,11 +43,10 @@ class ProductionConfigGuardTest extends TestCase
             'session_driver' => 'array',
             'cache_driver' => 'array',
             'mail_mailer' => 'log',
-            'admin_2fa_enforcement' => 'disabled',
             'password_reset_show_dev_code' => true,
         ]));
 
-        $this->assertCount(11, $violations);
+        $this->assertCount(10, $violations);
         $this->assertContains('APP_KEY must be set.', $violations);
         $this->assertContains('APP_DEBUG must be false.', $violations);
         $this->assertContains('APP_URL must use https://.', $violations);
@@ -84,7 +56,6 @@ class ProductionConfigGuardTest extends TestCase
         $this->assertContains('SESSION_DRIVER must be a persistent driver.', $violations);
         $this->assertContains('CACHE_DRIVER must be a persistent driver.', $violations);
         $this->assertContains('MAIL_MAILER must be a real delivery transport.', $violations);
-        $this->assertContains('ADMIN_2FA_ENFORCEMENT must be required in production.', $violations);
         $this->assertContains('PASSWORD_RESET_SHOW_DEV_CODE must be false.', $violations);
     }
 
@@ -115,7 +86,6 @@ class ProductionConfigGuardTest extends TestCase
             'session.driver' => 'file',
             'cache.default' => 'file',
             'mail.default' => 'smtp',
-            'admin_2fa.enforcement' => 'optional',
             'app.password_reset_show_dev_code' => false,
         ]);
 
@@ -127,7 +97,6 @@ class ProductionConfigGuardTest extends TestCase
             $this->assertStringContainsString('APP_DEBUG must be false.', $e->getMessage());
             $this->assertStringContainsString('APP_URL must use https://.', $e->getMessage());
             $this->assertStringContainsString('SESSION_SECURE_COOKIE must be true.', $e->getMessage());
-            $this->assertStringContainsString('ADMIN_2FA_ENFORCEMENT must be required in production.', $e->getMessage());
             $this->assertStringNotContainsString('secret-key-that-must-not-be-logged', $e->getMessage());
         }
     }

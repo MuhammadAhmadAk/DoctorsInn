@@ -16,7 +16,6 @@ use App\Services\AuditLogger;
 use App\Services\CourseHandoutService;
 use App\Services\PermissionService;
 use App\Services\SiteContentService;
-use App\Services\TwoFactorService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -82,23 +81,8 @@ class AdminController extends Controller
         }
 
         if ($isAuthenticated && $user) {
-            $twoFactor = app(TwoFactorService::class);
-            $hasConfirmed = $twoFactor->hasConfirmed($user);
-
-            if (! $twoFactor->isDisabled() && ($hasConfirmed || $twoFactor->isRequired())) {
-                $request->session()->regenerate();
-                $request->session()->forget('admin_user');
-                $purpose = $hasConfirmed ? 'challenge' : 'setup';
-                session(['admin_2fa_pending' => $this->adminSession->pendingPayload($user, $purpose)]);
-
-                return redirect()->route($purpose === 'setup' ? 'admin.2fa.setup' : 'admin.2fa.challenge')
-                    ->with('success', 'Password verified. Complete two-factor authentication to continue.');
-            }
-
-            $this->adminSession->establish($request, $user, false, false);
-            $this->audit->recordFor($user, 'admin.login', $user, [], [
-                'two_factor' => false,
-            ], [], $request);
+            $this->adminSession->establish($request, $user);
+            $this->audit->recordFor($user, 'admin.login', $user, [], [], [], $request);
 
             return redirect()->intended(route('admin.dashboard'))->with('success', 'Authentication successful. Welcome to DoctorsInn Admin Studio!');
         }

@@ -85,11 +85,6 @@ class User extends Authenticatable
         return $this->hasOne(\App\Models\SalesAgent::class);
     }
 
-    public function twoFactorCredential()
-    {
-        return $this->hasOne(\App\Models\AdminTwoFactorCredential::class);
-    }
-
     public function isDeletedAccount(): bool
     {
         return $this->deleted_at !== null;

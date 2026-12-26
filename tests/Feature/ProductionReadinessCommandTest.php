@@ -40,7 +40,6 @@ class ProductionReadinessCommandTest extends TestCase
             'mail.mailers.smtp.host' => 'smtp.example.test',
             'mail.mailers.smtp.password' => 'SECRET_MAIL_PASSWORD',
             'mail.from.address' => 'no-reply@doctorinn.test',
-            'admin_2fa.enforcement' => 'required',
             'filesystems.disks.learning.driver' => 'local',
             'filesystems.disks.learning.visibility' => 'private',
             'filesystems.disks.learning.root' => storage_path('app/lectures'),
@@ -97,7 +96,6 @@ class ProductionReadinessCommandTest extends TestCase
             'session.driver' => 'array',
             'cache.default' => 'array',
             'mail.default' => 'log',
-            'admin_2fa.enforcement' => 'optional',
             'queue.default' => 'null',
             'filesystems.disks.learning.visibility' => 'public',
         ]);
@@ -108,7 +106,6 @@ class ProductionReadinessCommandTest extends TestCase
         $this->assertStringContainsString('[WARNING] Application environment: testing', $output);
         $this->assertStringContainsString('[BLOCKED] APP_DEBUG is enabled', $output);
         $this->assertStringContainsString('[BLOCKED] APP_URL scheme must be https', $output);
-        $this->assertStringContainsString('[BLOCKED] ProductionConfigGuard: ADMIN_2FA_ENFORCEMENT must be required in production.', $output);
         $this->assertStringContainsString('[BLOCKED] ProductionConfigGuard: APP_DEBUG must be false.', $output);
         $this->assertStringContainsString('[BLOCKED] SESSION_SECURE_COOKIE is not true.', $output);
         $this->assertStringContainsString('[BLOCKED] CACHE_DRIVER must be a persistent driver', $output);

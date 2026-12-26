@@ -13,7 +13,6 @@ use App\Http\Controllers\Backend\AdminOrderController;
 use App\Http\Controllers\Backend\AdminReviewController;
 use App\Http\Controllers\Backend\AdminStaffController;
 use App\Http\Controllers\Backend\AdminStudentController;
-use App\Http\Controllers\Backend\AdminTwoFactorController;
 use App\Http\Controllers\CertificateVerificationController;
 use App\Http\Controllers\CheckoutController;
 use App\Http\Controllers\CourseReviewController;
@@ -248,22 +247,10 @@ Route::prefix('admin')->name('admin.')->group(function () {
     Route::post('/login', [AdminController::class, 'login'])->middleware('throttle:5,1')->name('login.submit');
     Route::post('/logout', [AdminController::class, 'logout'])->middleware('admin.auth')->name('logout');
 
-    // Pending two-factor authentication challenge / first-time enrollment
-    Route::get('/two-factor/challenge', [AdminTwoFactorController::class, 'showChallenge'])->name('2fa.challenge');
-    Route::post('/two-factor/challenge', [AdminTwoFactorController::class, 'verifyChallenge'])->middleware('throttle:10,1')->name('2fa.challenge.verify');
-    Route::get('/two-factor/setup', [AdminTwoFactorController::class, 'showPendingSetup'])->name('2fa.setup');
-    Route::post('/two-factor/setup', [AdminTwoFactorController::class, 'completePendingSetup'])->middleware('throttle:10,1')->name('2fa.setup.complete');
-
     // Protected Admin Studio Routes
     Route::middleware(['admin.auth'])->group(function () {
         Route::get('/', [AdminController::class, 'dashboard'])->name('dashboard');
         Route::get('/dashboard', [AdminController::class, 'dashboard'])->name('dashboard.index');
-
-        // Account security & TOTP two-factor self-service (own account only)
-        Route::get('/account/security', [AdminTwoFactorController::class, 'settings'])->name('security');
-        Route::post('/account/security/2fa/setup', [AdminTwoFactorController::class, 'startEnroll'])->name('security.2fa.setup');
-        Route::post('/account/security/2fa/confirm', [AdminTwoFactorController::class, 'confirmEnroll'])->middleware('throttle:10,1')->name('security.2fa.confirm');
-        Route::post('/account/security/2fa/disable', [AdminTwoFactorController::class, 'disable'])->middleware('throttle:10,1')->name('security.2fa.disable');
 
         // Announcements management
         Route::get('/announcements', [AdminAnnouncementController::class, 'index'])->middleware('admin.permission:announcements.view')->name('announcements');

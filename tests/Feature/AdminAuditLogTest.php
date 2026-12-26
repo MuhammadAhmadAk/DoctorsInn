@@ -216,7 +216,7 @@ class AdminAuditLogTest extends TestCase
         $this->assertSame($admin->id, $login->target_id);
         $this->assertSame('203.0.113.77', $login->ip_address);
         $this->assertSame('TrailBrowser/2.0', $login->user_agent);
-        $this->assertSame(['two_factor' => false], $login->after);
+        $this->assertNull($login->after);
         $this->assertStringNotContainsString('CorrectPass!123', json_encode(DB::table('audit_logs')->where('id', $login->id)->first()));
 
         $this->post(route('admin.logout'))->assertRedirect(route('admin.login'));

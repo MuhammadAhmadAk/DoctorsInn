@@ -316,6 +316,12 @@ class MigrationPreflightCatalog
                 'idempotent' => true,
                 'note' => 'hasTable-guarded creation.',
             ],
+            '2026_12_26_000002_drop_admin_two_factor_credentials_table' => [
+                'summary' => 'Drops obsolete admin_two_factor_credentials table after Admin 2FA removal.',
+                'up_drops_tables' => ['admin_two_factor_credentials'],
+                'idempotent' => true,
+                'note' => 'Uses Schema::dropIfExists.',
+            ],
         ];
 
         ksort($migrations);
@@ -357,6 +363,10 @@ class MigrationPreflightCatalog
                 foreach ($cols as $column) {
                     unset($columns[$table . '.' . $column]);
                 }
+            }
+
+            foreach (($meta['up_drops_tables'] ?? []) as $droppedTable) {
+                unset($tables[$droppedTable]);
             }
         }
 

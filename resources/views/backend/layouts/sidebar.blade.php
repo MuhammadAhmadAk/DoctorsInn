@@ -213,13 +213,6 @@
         @endif
 
         <li class="sidebar-item">
-            <a href="{{ route('admin.security') }}" class="sidebar-link {{ request()->routeIs('admin.security*') ? 'active' : '' }}">
-                <i class="fa-solid fa-lock"></i>
-                <span>Security &amp; 2FA</span>
-            </a>
-        </li>
-
-        <li class="sidebar-item">
             <form method="POST" action="{{ route('admin.logout') }}">
                 @csrf
                 <button type="submit" class="sidebar-link text-danger text-opacity-75 border-0 bg-transparent w-100 text-start">

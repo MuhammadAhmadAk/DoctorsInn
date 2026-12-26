@@ -47,24 +47,6 @@ class AdminAuthMiddleware
 
         $role = $rbac->role($user->role);
         $current = (array) session('admin_user', []);
-        $twoFactor = app(\App\Services\TwoFactorService::class);
-
-        if (! $twoFactor->isDisabled()) {
-            $hasCredential = $twoFactor->hasConfirmed($user);
-
-            if ($hasCredential || $twoFactor->isRequired()) {
-                $verified = ($current['two_factor_verified'] ?? false) === true
-                    && (int) session('admin_2fa_verified', 0) === (int) $user->id;
-
-                if (! $verified) {
-                    session()->forget(['admin_user', 'admin_2fa_verified']);
-                    app(\App\Services\AdminSessionService::class)->clear($request);
-
-                    return redirect()->route('admin.login')
-                        ->with('warning', 'Two-factor authentication verification is required. Please sign in again.');
-                }
-            }
-        }
 
         session(['admin_user' => array_merge($current, [
             'name' => $user->name ?: ($current['name'] ?? 'Staff Member'),
