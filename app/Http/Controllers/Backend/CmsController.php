@@ -11,6 +11,7 @@ use App\Services\AuditLogger;
 use App\Services\SiteContentService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class CmsController extends Controller
 {
@@ -85,12 +86,18 @@ class CmsController extends Controller
 
         $validatedFiles = [];
         foreach ($files as $key => $file) {
-            if ($file && $file->isValid()) {
-                $request->validate([
-                    "images.{$key}" => 'image|mimes:jpeg,png,jpg,webp,avif,gif|max:8192',
-                ]);
-                $validatedFiles[$key] = $file;
+            if (! $file) {
+                continue;
             }
+            if (! $file->isValid()) {
+                throw ValidationException::withMessages([
+                    "images.{$key}" => $file->getErrorMessage() ?: 'Image upload failed before reaching the server. Please try a smaller file.',
+                ]);
+            }
+            $request->validate([
+                "images.{$key}" => 'image|mimes:jpeg,png,jpg,webp,avif,gif|max:8192',
+            ]);
+            $validatedFiles[$key] = $file;
         }
 
         $changedKeys = array_values(array_unique(array_merge(
@@ -136,12 +143,15 @@ class CmsController extends Controller
                         continue;
                     }
                     $uploadedPath = SiteContentService::uploadImage($file, 'cms');
-                    if ($uploadedPath) {
-                        $uploadedPaths[] = $uploadedPath;
-                        $before[$key] = $before[$key] ?? $record->value;
-                        $record->update(['value' => $uploadedPath]);
-                        $after[$key] = $uploadedPath;
+                    if (! $uploadedPath) {
+                        throw ValidationException::withMessages([
+                            "images.{$key}" => 'Unable to process the uploaded image. Please upload a valid JPG, PNG, or WebP image.',
+                        ]);
                     }
+                    $uploadedPaths[] = $uploadedPath;
+                    $before[$key] = $before[$key] ?? $record->value;
+                    $record->update(['value' => $uploadedPath]);
+                    $after[$key] = $uploadedPath;
                 }
 
                 if ($before !== [] || $after !== []) {
