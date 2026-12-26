@@ -194,7 +194,7 @@
             <div class="col-lg-4 text-lg-end">
                 <div class="countdown-widget d-inline-block">
                     <div class="countdown-num">{{ $daysRemaining }} Days</div>
-                    <div class="countdown-label">⏳ Left for {{ $studentData['target_exam'] }} 2026</div>
+                    <div class="countdown-label"><i class="fa-solid fa-hourglass-half me-1" aria-hidden="true"></i> Left for {{ $studentData['target_exam'] }} 2026</div>
                 </div>
             </div>
         </div>
@@ -216,7 +216,7 @@
 
         <div class="col-xl-3 col-sm-6">
             <div class="std-kpi">
-                <div class="std-kpi-icon">
+                <div class="std-kpi-icon kpi-info">
                     <i class="fa-solid fa-clipboard-check" aria-hidden="true"></i>
                 </div>
                 <div>
@@ -228,7 +228,7 @@
 
         <div class="col-xl-3 col-sm-6">
             <div class="std-kpi">
-                <div class="std-kpi-icon">
+                <div class="std-kpi-icon kpi-success">
                     <i class="fa-solid fa-award" aria-hidden="true"></i>
                 </div>
                 <div>
@@ -240,7 +240,7 @@
 
         <div class="col-xl-3 col-sm-6">
             <div class="std-kpi">
-                <div class="std-kpi-icon">
+                <div class="std-kpi-icon kpi-warning">
                     <i class="fa-solid fa-fire" aria-hidden="true"></i>
                 </div>
                 <div>

@@ -70,7 +70,7 @@
 
         <li>
             <a href="{{ route('student.certificates.index') }}" class="sidebar-link {{ request()->routeIs('student.certificates*') ? 'active' : '' }}">
-                <i class="fa-solid fa-certificate" aria-hidden="true"></i>
+                <i class="fa-solid fa-award" aria-hidden="true"></i>
                 <span>Certificates</span>
             </a>
         </li>

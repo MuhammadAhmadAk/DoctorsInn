@@ -35,7 +35,7 @@
             $daysLeft = max(1, (int) now()->diffInDays($examDate, false));
         @endphp
         <div class="navbar-countdown-pill">
-            <i class="fa-regular fa-calendar" aria-hidden="true"></i>
+            <i class="fa-solid fa-calendar-days text-primary" aria-hidden="true"></i>
             <span>MDCAT 2026: <b>{{ $daysLeft }} Days Left</b></span>
         </div>
     </div>

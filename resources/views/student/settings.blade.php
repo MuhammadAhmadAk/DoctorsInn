@@ -27,10 +27,10 @@
                         <span class="badge-status badge-status-primary">{{ $studentData['target_exam'] }} 2026</span>
                     </div>
                     <div class="text-muted text-xs mb-1">
-                        <i class="fa-regular fa-envelope me-1" aria-hidden="true"></i> {{ $studentData['email'] }}
+                        <i class="fa-solid fa-envelope text-primary me-1" aria-hidden="true"></i> {{ $studentData['email'] }}
                     </div>
                     <div class="text-muted text-xs">
-                        <i class="fa-regular fa-calendar me-1" aria-hidden="true"></i> Enrolled since {{ $studentData['joined_date'] }}
+                        <i class="fa-solid fa-calendar-days text-primary me-1" aria-hidden="true"></i> Enrolled since {{ $studentData['joined_date'] }}
                     </div>
                 </div>
             </div>
