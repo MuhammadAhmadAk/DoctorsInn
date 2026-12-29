@@ -237,8 +237,15 @@ class SeoService
                 }
                 $title = (string) $course['title'];
                 $description = trim(preg_replace('/\s+/', ' ', strip_tags((string) ($course['overview'] ?? ''))));
-                if ($description === '') {
-                    $description = 'Explore the ' . $title . ' online preparation course from ' . $siteName . '.';
+                if (mb_strlen($description) < 40) {
+                    $facts = array_filter([
+                        ! empty($course['lessons']) ? (string) $course['lessons'] : null,
+                        ! empty($course['level']) ? $course['level'].' level' : null,
+                        ! empty($course['instructor']) ? 'taught by '.$course['instructor'] : null,
+                    ]);
+                    $description = 'Explore '.$title.' at '.$siteName
+                        .($facts ? ': '.implode(', ', $facts) : '')
+                        .'. View curriculum, student reviews and fees, and enroll online today.';
                 }
                 $description = Str::limit($description, 160);
                 $canonical = self::canonicalFromRoute('course-details', ['slug' => $course['slug'] ?? '']);

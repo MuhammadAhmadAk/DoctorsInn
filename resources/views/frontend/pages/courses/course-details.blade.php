@@ -1,6 +1,6 @@
 @extends('frontend.layouts.main')
 @section('title', ($course['title'] ?? 'Course Details') . ' | DoctorsInnElite')
-@section('meta_description', $metaDescription ?? 'Get complete details about our online medical preparation courses — curriculum, instructor info, student reviews, and pricing. Enroll now and start your journey to medical college.')
+@section('meta_description', 'Get complete details about our MDCAT preparation courses — curriculum, instructor info, student reviews, and pricing. Enroll now and start your journey to medical college.')
 @section('meta_keywords', 'MDCAT course details, online MDCAT class, MDCAT course Pakistan, medical prep course details')
 @section('content')
 

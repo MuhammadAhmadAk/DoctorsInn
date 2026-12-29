@@ -190,6 +190,25 @@ class WebsiteSeoTest extends TestCase
         $this->assertStringContainsString('Page Not Found', $missingHtml);
     }
 
+    public function test_course_detail_junk_overview_falls_back_to_grounded_summary(): void
+    {
+        $course = $this->makeCourse('seo-junk-overview', null, [
+            'title' => 'MDCAT',
+            'overview' => 'afsagadsg',
+            'lessons' => '6 Lectures',
+            'instructor' => 'DoctorInn',
+        ]);
+
+        $response = $this->get(route('course-details', $course->slug));
+        $response->assertOk();
+        $description = $this->metaContent($response->getContent(), 'name', 'description');
+
+        $this->assertStringContainsString('MDCAT', $description);
+        $this->assertStringContainsString('6 Lectures', $description);
+        $this->assertStringContainsString('DoctorInn', $description);
+        $this->assertStringNotContainsString('afsagadsg', $description);
+    }
+
     public function test_404_page_handling_is_noindex_and_reuses_public_layout(): void
     {
         $response = $this->get('/this-route-does-not-exist-anywhere');
