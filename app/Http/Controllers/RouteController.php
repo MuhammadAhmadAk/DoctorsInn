@@ -375,7 +375,19 @@ class RouteController extends Controller
             abort(404);
         }
 
-        return view('frontend.pages.courses.course-details', compact('course', 'courses'));
+        $metaBits = array_filter([
+            $course['title'] ?? null,
+            ! empty($course['lessons']) ? $course['lessons'].' lessons' : null,
+            ! empty($course['duration']) ? $course['duration'] : null,
+            ! empty($course['level']) ? $course['level'].' level' : null,
+            ! empty($course['instructor']) ? 'taught by '.$course['instructor'] : null,
+        ]);
+        $metaDescription = 'Explore '.implode(', ', $metaBits).' at DoctorsInnElite. View the curriculum, student reviews and fees, and enroll online today.';
+        if (mb_strlen($metaDescription) > 160) {
+            $metaDescription = rtrim(mb_substr($metaDescription, 0, 157)).'...';
+        }
+
+        return view('frontend.pages.courses.course-details', compact('course', 'courses', 'metaDescription'));
     }
 
     public function Frontend_MyCourses(Request $request, $slug = null)

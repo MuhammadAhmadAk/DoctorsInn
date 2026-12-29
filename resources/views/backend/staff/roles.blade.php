@@ -137,7 +137,7 @@
 
                         <div class="d-flex flex-wrap gap-2">
                             @if ($isSystem)
-                                <span class="rbac-muted"><i class="fa-solid fa-shield-halved me-1"></i>Protected system role — cannot be edited or deleted.</span>
+                                <span class="rbac-muted"><i class="fa-solid fa-shield-check me-1"></i>Protected system role — cannot be edited or deleted.</span>
                                 @if ($canCreate)
                                     <button type="button" class="btn-adm btn-adm-outline btn-adm-sm ms-auto"
                                         data-role-duplicate

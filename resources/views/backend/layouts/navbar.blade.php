@@ -47,7 +47,7 @@
             <ul class="dropdown-menu dropdown-menu-end shadow-sm border mt-2 py-2" aria-labelledby="adminProfileMenu" style="min-width: 200px; border-radius: 10px; font-size: 13px;">
                 <li class="px-3 py-2 border-bottom">
                     <div class="fw-semibold text-dark">{{ session('admin_user.name', 'Dr. M. Ahmad') }}</div>
-                    <div class="text-muted font-11">{{ session('admin_user.email', 'admin@doctorsinn.pk') }}</div>
+                    <div class="text-muted font-11">{{ session('admin_user.email', 'admin@doctorsinnelite.com') }}</div>
                 </li>
                 @if ($navCanSettings)
                 <li>

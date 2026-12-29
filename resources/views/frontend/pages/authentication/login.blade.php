@@ -84,7 +84,7 @@
                         <div class="auth-field-group">
                             <label class="auth-field-label" for="email">Email Address</label>
                             <div class="auth-input-wrap">
-                                <input type="email" name="email" id="email" placeholder="student@doctorsinn.pk" value="{{ old('email') }}" required>
+                                <input type="email" name="email" id="email" placeholder="you@doctorsinnelite.com" value="{{ old('email') }}" required>
                                 <i class="fal fa-envelope"></i>
                             </div>
                         </div>

@@ -60,7 +60,7 @@
         @php
             $user = auth()->user() ?? session('user');
             $studentName = is_array($user) ? ($user['name'] ?? 'Student') : ($user->name ?? 'Student');
-            $studentEmail = is_array($user) ? ($user['email'] ?? 'student@doctorsinn.pk') : ($user->email ?? 'student@doctorsinn.pk');
+            $studentEmail = is_array($user) ? ($user['email'] ?? 'student@doctorsinnelite.com') : ($user->email ?? 'student@doctorsinnelite.com');
             $studentAvatar = is_array($user) ? ($user['avatar'] ?? 'student/img/icons/avatar.png') : ($user->avatar ?? 'student/img/icons/avatar.png');
         @endphp
         <div class="dropdown">

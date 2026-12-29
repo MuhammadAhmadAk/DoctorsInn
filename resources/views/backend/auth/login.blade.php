@@ -308,7 +308,7 @@
                     <div class="input-box">
                         <i class="fa-solid fa-envelope input-icon"></i>
                         <input type="email" id="email" name="email" class="form-control-custom"
-                            placeholder="admin@doctorsinn.pk" value="{{ old('email') }}" required autofocus>
+                            placeholder="you@doctorsinnelite.com" value="{{ old('email') }}" required autofocus>
                     </div>
                 </div>
 

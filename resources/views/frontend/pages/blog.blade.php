@@ -113,9 +113,15 @@
                                 <i class="fal fa-file-search"></i>
                             </div>
                             <h3 class="h4">No Articles Found</h3>
-                            <p class="text-muted">No blog posts match your current search or filter criteria. Try searching
-                                for something else or browse all posts.</p>
-                            <a href="{{ route('blog') }}" class="th-btn btn-sm mt-3">View All Articles</a>
+                            @if (!empty($selectedCategory) || !empty($selectedTag) || !empty($searchQuery))
+                                <p class="text-muted">No blog posts match your current search or filter criteria. Try searching
+                                    for something else or browse all posts.</p>
+                                <a href="{{ route('blog') }}" class="th-btn btn-sm mt-3">View All Articles</a>
+                            @else
+                                <p class="text-muted">No articles have been published yet. New study guides and updates will
+                                    appear here soon.</p>
+                                <a href="{{ route('course') }}" class="th-btn btn-sm mt-3">Browse Courses</a>
+                            @endif
                         </div>
                     </div>
                 @endforelse
