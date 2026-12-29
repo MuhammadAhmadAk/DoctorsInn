@@ -216,16 +216,6 @@ body {
 .student-sidebar .sidebar-link.active i {
     color: #FFFFFF !important;
 }
-.student-sidebar .sidebar-link i.ic-primary { color: #5C32FF; }
-.student-sidebar .sidebar-link i.ic-blue { color: #2563EB; }
-.student-sidebar .sidebar-link i.ic-purple { color: #7C3AED; }
-.student-sidebar .sidebar-link i.ic-teal { color: #0D9488; }
-.student-sidebar .sidebar-link i.ic-emerald { color: #10B981; }
-.student-sidebar .sidebar-link i.ic-amber { color: #D97706; }
-.student-sidebar .sidebar-link i.ic-orange { color: #EA580C; }
-.student-sidebar .sidebar-link i.ic-indigo { color: #4F46E5; }
-.student-sidebar .sidebar-link i.ic-sky { color: #0284C7; }
-.student-sidebar .sidebar-link i.ic-whatsapp { color: #16A34A; }
 .student-sidebar .sidebar-link.text-danger i {
     color: #DC2626;
 }
@@ -400,12 +390,14 @@ body {
     object-fit: contain;
 }
 
-/* 3D PNG icon helpers for feature tiles, metric boxes and buttons */
-.tile-ic {
-    display: block;
-    width: 26px;
-    height: 26px;
-    object-fit: contain;
+/* Icon sizing helpers (Font Awesome <i> icons; font-size set inline) */
+.btn-ic {
+    flex-shrink: 0;
+    vertical-align: -1px;
+}
+.meta-ic {
+    vertical-align: -1px;
+    flex-shrink: 0;
 }
 .metric-ic {
     width: 30px;
@@ -416,25 +408,6 @@ body {
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
-}
-.metric-ic img {
-    display: block;
-    width: 20px;
-    height: 20px;
-    object-fit: contain;
-}
-.btn-ic {
-    width: 15px;
-    height: 15px;
-    object-fit: contain;
-    flex-shrink: 0;
-    vertical-align: -2px;
-}
-.meta-ic {
-    width: 14px;
-    height: 14px;
-    object-fit: contain;
-    vertical-align: -2px;
 }
 .pill-ic {
     width: 15px;
@@ -456,17 +429,12 @@ body {
     object-fit: contain;
 }
 .tree-ic {
-    width: 18px;
-    height: 18px;
-    object-fit: contain;
     flex-shrink: 0;
     margin-right: 8px;
 }
 .res-ic {
     display: block;
-    width: 20px;
-    height: 20px;
-    object-fit: contain;
+    line-height: 1;
 }
 .tab-ic {
     width: 16px;
@@ -476,10 +444,8 @@ body {
 }
 .empty-ic {
     display: inline-block;
-    width: 32px;
-    height: 32px;
-    object-fit: contain;
     margin-bottom: 8px;
+    opacity: 0.55;
 }
 .banner-ic {
     display: block;

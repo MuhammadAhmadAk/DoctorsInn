@@ -32,14 +32,14 @@
 
         <li>
             <a href="{{ route('student.dashboard') }}" class="sidebar-link {{ request()->routeIs('student.dashboard') ? 'active' : '' }}">
-                <i class="fa-solid fa-chart-pie ic-primary" aria-hidden="true"></i>
+                <i class="fa-solid fa-chart-pie" aria-hidden="true"></i>
                 <span>Study Hub</span>
             </a>
         </li>
 
         <li>
             <a href="{{ route('student.courses') }}" class="sidebar-link {{ request()->routeIs('student.courses*') || request()->routeIs('student.classroom*') ? 'active' : '' }}">
-                <i class="fa-solid fa-graduation-cap ic-blue" aria-hidden="true"></i>
+                <i class="fa-solid fa-graduation-cap" aria-hidden="true"></i>
                 <span>Enroll Courses</span>
                 <span class="badge-counter">{{ $coursesCount }}</span>
             </a>
@@ -47,7 +47,7 @@
 
         <li>
             <a href="{{ route('student.tests') }}" class="sidebar-link {{ request()->routeIs('student.tests*') ? 'active' : '' }}">
-                <i class="fa-solid fa-clipboard-check ic-purple" aria-hidden="true"></i>
+                <i class="fa-solid fa-clipboard-check" aria-hidden="true"></i>
                 <span>Practice &amp; Mocks</span>
                 <span class="badge-counter">{{ $testsCount }}</span>
             </a>
@@ -55,7 +55,7 @@
 
         <li>
             <a href="{{ route('student.elibrary') }}" class="sidebar-link {{ request()->routeIs('student.elibrary*') ? 'active' : '' }}">
-                <i class="fa-solid fa-book-open ic-teal" aria-hidden="true"></i>
+                <i class="fa-solid fa-book-open" aria-hidden="true"></i>
                 <span>Notes &amp; E-Library</span>
                 <span class="badge-counter">{{ $libraryCount }}</span>
             </a>
@@ -63,21 +63,21 @@
 
         <li>
             <a href="{{ route('student.analytics') }}" class="sidebar-link {{ request()->routeIs('student.analytics*') ? 'active' : '' }}">
-                <i class="fa-solid fa-chart-line ic-emerald" aria-hidden="true"></i>
+                <i class="fa-solid fa-chart-line" aria-hidden="true"></i>
                 <span>My Progress</span>
             </a>
         </li>
 
         <li>
             <a href="{{ route('student.certificates.index') }}" class="sidebar-link {{ request()->routeIs('student.certificates*') ? 'active' : '' }}">
-                <i class="fa-solid fa-award ic-amber" aria-hidden="true"></i>
+                <i class="fa-solid fa-award" aria-hidden="true"></i>
                 <span>Certificates</span>
             </a>
         </li>
 
         <li>
             <a href="{{ route('student.announcements') }}" class="sidebar-link {{ request()->routeIs('student.announcements*') ? 'active' : '' }}">
-                <i class="fa-solid fa-bullhorn ic-orange" aria-hidden="true"></i>
+                <i class="fa-solid fa-bullhorn" aria-hidden="true"></i>
                 <span>Announcements</span>
             </a>
         </li>
@@ -86,28 +86,28 @@
 
         <li>
             <a href="{{ route('student.orders') }}" class="sidebar-link {{ request()->routeIs('student.orders*') || request()->routeIs('student.receipt*') ? 'active' : '' }}">
-                <i class="fa-solid fa-receipt ic-indigo" aria-hidden="true"></i>
+                <i class="fa-solid fa-receipt" aria-hidden="true"></i>
                 <span>Order History</span>
             </a>
         </li>
 
         <li>
             <a href="{{ route('student.settings') }}" class="sidebar-link {{ request()->routeIs('student.settings*') || request()->routeIs('student.account.*') ? 'active' : '' }}">
-                <i class="fa-solid fa-user-gear ic-sky" aria-hidden="true"></i>
+                <i class="fa-solid fa-user-gear" aria-hidden="true"></i>
                 <span>Profile &amp; Settings</span>
             </a>
         </li>
 
         <li>
             <a href="https://wa.me/923001234567?text=Hello%20DoctorsInn%2C%20I%20am%20a%20student%20and%20need%20academic%20assistance." target="_blank" class="sidebar-link">
-                <i class="fa-brands fa-whatsapp ic-whatsapp" aria-hidden="true"></i>
+                <i class="fa-brands fa-whatsapp" aria-hidden="true"></i>
                 <span>Ask a Mentor</span>
             </a>
         </li>
 
         <li>
             <a href="{{ route('home') }}" class="sidebar-link">
-                <i class="fa-solid fa-globe ic-blue" aria-hidden="true"></i>
+                <i class="fa-solid fa-globe" aria-hidden="true"></i>
                 <span>Back to Website</span>
             </a>
         </li>

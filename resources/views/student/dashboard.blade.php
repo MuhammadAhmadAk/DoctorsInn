@@ -182,7 +182,7 @@
                 <img src="{{ asset($studentData['avatar']) }}" alt="{{ $studentData['name'] }}" class="dash-avatar">
                 <div>
                     <div class="d-flex align-items-center gap-2 mb-1 flex-wrap">
-                        <h1 class="h5 fw-bold text-dark mb-0" style="letter-spacing: -0.015em;">Welcome back, {{ $studentData['name'] }}! 👋</h1>
+                        <h1 class="h5 fw-bold text-dark mb-0" style="letter-spacing: -0.015em;">Welcome back, {{ $studentData['name'] }}!</h1>
                         <span class="badge-status badge-status-primary">
                             <i class="fa-solid fa-stethoscope me-1" aria-hidden="true"></i> {{ $studentData['target_exam'] }} 2026
                         </span>

@@ -72,12 +72,32 @@ function getActiveCourseId() {
     return keys.length > 0 ? (courseId && db[courseId] ? courseId : (db["mdcat-reboot-60-day"] ? "mdcat-reboot-60-day" : keys[0])) : "";
 }
 
-// 3D PNG icon helper (matches the student portal icon set)
-const diIconBase = () => ((window.APP_BASE_URL || '').replace(/\/+$/, '')) + '/student/img/icons/';
+// Font Awesome icon helper (matches Admin Portal icon style)
+const DI_ICON_MAP = {
+    "play": "play",
+    "trophy": "trophy",
+    "file-question": "file-circle-question",
+    "document": "file-lines",
+    "check-circle": "circle-check",
+    "dna": "dna",
+    "flask": "flask",
+    "bolt": "bolt",
+    "brain": "brain",
+    "layers": "layer-group",
+    "info": "circle-info",
+    "pdf": "file-pdf",
+    "cloud-download": "cloud-arrow-down",
+    "download-w": "download",
+    "folder": "folder-open",
+    "check-w": "check",
+    "flag-w": "thumbtack",
+    "chat": "comments"
+};
 function diIcon(name, cls = '', size = 18) {
-    return `<img src="${diIconBase()}${name}.png" class="${cls}" alt="" width="${size}" height="${size}">`;
+    const fa = DI_ICON_MAP[name] || "circle";
+    return `<i class="fa-solid fa-${fa} ${cls}" style="font-size:${size}px" aria-hidden="true"></i>`;
 }
-function getModulePng(name = "") {
+function getModuleIcon(name = "") {
     const lower = name.toLowerCase();
     if (lower.includes("bio")) return "dna";
     if (lower.includes("chem")) return "flask";
@@ -593,7 +613,7 @@ function renderCurriculumSidebar() {
                     <button class="accordion-button module-accordion-btn ${modCollapsedClass}" type="button" data-bs-toggle="collapse" data-bs-target="#${modCollapseId}" aria-expanded="${modIsExpanded}" aria-controls="${modCollapseId}">
                         <div class="d-flex align-items-center justify-content-between flex-grow-1 min-w-0 pe-2">
                             <div class="d-flex align-items-center min-w-0">
-                                ${diIcon(getModulePng(mod.name), 'tree-ic')}
+                                ${diIcon(getModuleIcon(mod.name), 'tree-ic')}
                                 <span class="module-title fw-bold text-truncate">${mod.name}</span>
                             </div>
                             <span class="text-muted text-xs ms-2 flex-shrink-0" style="font-size: 10.5px;">${mod.chapters.length} Ch</span>

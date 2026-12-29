@@ -181,9 +181,7 @@
     }
     .topic-type-ic {
         display: block;
-        width: 14px;
-        height: 14px;
-        object-fit: contain;
+        line-height: 1;
     }
     .topic-title {
         overflow: hidden;
@@ -205,9 +203,8 @@
     }
     .topic-check .checkmark {
         display: none;
-        width: 14px;
-        height: 14px;
-        object-fit: contain;
+        line-height: 1;
+        color: #10b981;
     }
     .topic-check .bullet {
         display: inline-block;
