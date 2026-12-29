@@ -200,7 +200,7 @@ class CmsController extends Controller
         $payload = [
             'name' => $data['name'],
             'designation' => $data['designation'],
-            'rating' => $data['rating'] ?: '4.9',
+            'rating' => ($data['rating'] ?? null) ?: '4.9',
             'facebook_url' => $data['facebook_url'] ?? 'https://facebook.com/',
             'twitter_url' => $data['twitter_url'] ?? 'https://twitter.com/',
             'linkedin_url' => $data['linkedin_url'] ?? 'https://linkedin.com/',
@@ -285,7 +285,7 @@ class CmsController extends Controller
             'quote' => $data['quote'],
             'student_name' => $data['student_name'],
             'student_batch' => $data['student_batch'] ?? 'MDCAT Student',
-            'rating' => $data['rating'] ?: '5.0',
+            'rating' => ($data['rating'] ?? null) ?: '5.0',
             'is_active' => true,
         ];
         if (! empty($data['avatar'])) {
